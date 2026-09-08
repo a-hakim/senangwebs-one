@@ -4,6 +4,9 @@
 
 The main class for the SenangWebs One editor.
 
+Only one live instance is allowed per target element. Constructing a new
+instance on the same element destroys the previous one first.
+
 ### Constructor
 
 ```typescript
@@ -32,9 +35,45 @@ new SWO(el, { code: '...' });
 
 ### Methods
 
+#### `updatePreview(code?: string | null)`
+
+Refreshes the preview iframe. Without an argument, the current editor content is used. An explicit empty string renders an empty preview.
+
+#### `formatCode()`
+
+Formats the HTML code in the editor using js-beautify.
+
+#### `openPreviewInNewTab()`
+
+Opens the current preview in a new browser tab. The user code runs inside a sandboxed iframe within a trusted wrapper document.
+
+#### `toggleCodeEditor()`
+
+Shows/hides the code editor pane.
+
+#### `toggleConsole()`
+
+Shows/hides the console pane.
+
+#### `resizePreviewDevice(width: string, height: string)`
+
+Sets custom preview dimensions.
+
+#### `getCode(): string`
+
+Returns the current editor document as a string.
+
+#### `setCode(code: string)`
+
+Replaces the editor document, persists it (when a storage key is configured), and refreshes the preview.
+
+#### `isDestroyed(): boolean`
+
+Returns whether this instance has been destroyed.
+
 #### `destroy()`
 
-Destroys the editor instance, removes the CodeMirror editor from the DOM, and cleans up event listeners.
+Destroys the editor instance: removes the CodeMirror editor and UI from the DOM, revokes preview blob URLs, cancels pending preview updates and active drag operations, removes global event listeners, and unregisters the instance from its target element.
 
 ```javascript
 editor.destroy();
@@ -50,8 +89,11 @@ Configuration object for the editor.
 
 | Property | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `code` | `string` | `null` | The initial content of the editor. If not provided, checks `data-swo-code` or loads from localStorage. |
-| `storageKey` | `string` | *Random* | The key used to persist editor content in `localStorage`. Defaults to a random string if not provided. |
+| `code` | `string \| null` | `null` | Initial content when no saved draft exists. Falls back to `data-swo-code`, then the demo template. An explicit empty string is preserved. |
+| `storageKey` | `string \| null` | `null` (persistence off) | Stable key used to persist drafts in `localStorage`. When a saved draft exists, it takes precedence over `code` on load. |
+| `resetOnLoad` | `boolean` | `false` | Ignore any saved draft and start from `code` (or the template). |
+| `preserveConsole` | `boolean` | `false` | Keep console output across preview refreshes. |
+| `assetBaseURL` | `string` | Host page base URI | Base URL used to resolve relative assets in previews. |
 
 ---
 
@@ -74,3 +116,19 @@ You can initialize the editor automatically by adding attributes to your HTML el
   data-swo-storage-key="my-app-editor">
 </div>
 ```
+
+---
+
+## Console Message Handling
+
+The host accepts only messages that arrive from its own preview iframe's
+`contentWindow` and match a namespaced envelope:
+
+- `type` must be `"iframe-console"` or `"iframe-ready"`.
+- For console messages, `method` must be one of `log`, `error`, `warn`, `info`, `debug`, `clear`.
+- `args` (if present) must be an array of strings.
+
+Anything else — including malformed, unrelated, or hostile payloads — is
+dropped without throwing. Console traffic is additionally bounded: arguments
+per message, serialized string length, retained rows, and message rate are all
+capped.

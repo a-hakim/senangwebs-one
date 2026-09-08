@@ -51,7 +51,8 @@ const basicSetup = [
 
 export interface EditorManagerOptions {
     code?: string | null;
-    storageKey?: string;
+    storageKey?: string | null;
+    resetOnLoad?: boolean;
     container: HTMLElement;
     onUpdate: (code: string) => void;
 }
@@ -60,31 +61,66 @@ export class EditorManager {
     editorView: EditorView | null = null;
     options: EditorManagerOptions;
 
+    private _debounceTimeout: ReturnType<typeof setTimeout> | null = null;
+    private _disposed: boolean = false;
+
     constructor(options: EditorManagerOptions) {
         this.options = options;
     }
 
-    init() {
-        let debounceTimeout: ReturnType<typeof setTimeout>;
+    // Initialization precedence (F04/F08):
+    // 1. If resetOnLoad is requested, the supplied initial code (or the demo) is used.
+    // 2. Otherwise a saved draft wins over the initial code, so reloading a page
+    //    never overwrites user edits with the template.
+    // 3. Explicit empty strings are preserved; the demo is only used when no
+    //    source of content exists at all.
+    resolveInitialCode(): string {
+        if (this.options.resetOnLoad) {
+            return this.options.code !== null && this.options.code !== undefined
+                ? this.options.code
+                : this._getDefaultInitialCode();
+        }
+
+        let savedCode: string | null = null;
+        if (this.options.storageKey) {
+            try {
+                savedCode = localStorage.getItem(this.options.storageKey);
+            } catch (e: any) {
+                console.warn("SWO: Unable to read from localStorage:", e.message);
+            }
+        }
+        if (savedCode !== null) return savedCode;
+
+        if (this.options.code !== null && this.options.code !== undefined) return this.options.code;
+
+        return this._getDefaultInitialCode();
+    }
+
+    // Creates the editor directly from the final initial document. This does
+    // not dispatch any transaction, so initialization neither saves to
+    // storage nor schedules a preview update (F04/F09).
+    init(initialCode: string) {
         const updateListener = EditorView.updateListener.of((update: ViewUpdate) => {
+            if (this._disposed) return;
             if (update.docChanged) {
                 const code = update.state.doc.toString();
                 this._saveCode(code);
-                clearTimeout(debounceTimeout);
-                debounceTimeout = setTimeout(() => {
-                    this.options.onUpdate(code);
+                if (this._debounceTimeout) clearTimeout(this._debounceTimeout);
+                this._debounceTimeout = setTimeout(() => {
+                    this._debounceTimeout = null;
+                    if (!this._disposed) this.options.onUpdate(code);
                 }, 300);
             }
         });
 
         const startState = EditorState.create({
-            doc: this.options.code || this._getDefaultInitialCode(),
+            doc: initialCode,
             extensions: [
                 basicSetup,
-                html({ autoCloseTags: true, matchClosingTags: true }), 
+                html({ autoCloseTags: true, matchClosingTags: true }),
                 css(),
                 javascript(),
-                xml(), 
+                xml(),
                 vscodeDark,
                 updateListener
             ]
@@ -109,23 +145,6 @@ export class EditorManager {
         }
     }
 
-    loadCode() {
-        let savedCode: string | null = null;
-        try {
-            if (this.options.storageKey) {
-                savedCode = localStorage.getItem(this.options.storageKey);
-            }
-        } catch (e: any) {
-            console.warn("SWO: Unable to read from localStorage:", e.message);
-        }
-        const codeToLoad =
-            this.options.code !== null && this.options.code !== undefined ? this.options.code : savedCode;
-    
-        const initialCode = codeToLoad || this._getDefaultInitialCode();
-        this.setCode(initialCode);
-        return initialCode;
-    }
-
     _saveCode(code: string) {
         try {
             if (this.options.storageKey) {
@@ -138,7 +157,7 @@ export class EditorManager {
 
     formatCode() {
         if (!this.editorView) return;
-    
+
         const currentCode = this.editorView.state.doc.toString();
         const options: HTMLBeautifyOptions = {
             wrap_line_length: 120,
@@ -158,6 +177,11 @@ export class EditorManager {
     }
 
     destroy() {
+        this._disposed = true;
+        if (this._debounceTimeout) {
+            clearTimeout(this._debounceTimeout);
+            this._debounceTimeout = null;
+        }
         if (this.editorView) {
             this.editorView.destroy();
             this.editorView = null;

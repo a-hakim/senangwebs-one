@@ -1,0 +1,58 @@
+export interface SWOElements {
+    editorPane?: HTMLElement;
+    codeEditorContainer?: HTMLElement;
+    codePrettierBtn?: HTMLElement;
+    resizeHandle?: HTMLElement;
+    rightPane?: HTMLElement;
+    previewPaneContainer?: HTMLElement;
+    previewDevicesContainer?: HTMLElement;
+    previewFrame?: HTMLIFrameElement;
+    resizeHandleConsole?: HTMLElement;
+    consoleContainer?: HTMLElement;
+    consoleOutput?: HTMLElement;
+    clearConsoleBtn?: HTMLElement;
+    previewFrameCover?: HTMLElement;
+    toggleCodeEditorBtn?: HTMLElement;
+    toggleConsoleBtn?: HTMLElement;
+    resizeDesktopBtn?: HTMLElement;
+    resizeTabletBtn?: HTMLElement;
+    resizeMobileBtn?: HTMLElement;
+    refreshPreviewBtn?: HTMLElement;
+    openNewTabBtn?: HTMLElement;
+    codeEditorUIElements?: NodeListOf<Element>;
+    consoleUIElements?: NodeListOf<Element>;
+}
+export declare class UIManager {
+    elements: SWOElements;
+    private targetElement;
+    private isResizingPanes;
+    private isResizingConsole;
+    private _initialMouseX;
+    private _initialEditorWidth;
+    private _initialMouseYConsole;
+    private _initialPreviewHeight;
+    constructor(targetElement: HTMLElement);
+    createUI(): void;
+    cacheElements(): void;
+    initialLayout(): void;
+    updateButtonActiveState(button: HTMLElement | undefined, isActive: boolean): void;
+    toggleConsole(): void;
+    toggleCodeEditor(): void;
+    initResizeListeners(): void;
+    private _onPaneResizePointerDown;
+    private _onPaneResizePointerMove;
+    private _onPaneResizePointerUp;
+    private _onPaneResizePointerCancel;
+    private _endPaneResize;
+    private _applyPaneWidth;
+    private _onPaneResizeKeyDown;
+    private _onPaneResizeDoubleClick;
+    private _onConsoleResizePointerDown;
+    private _onConsoleResizePointerMove;
+    private _onConsoleResizePointerUp;
+    private _onConsoleResizePointerCancel;
+    private _endConsoleResize;
+    private _applyPreviewHeight;
+    private _onConsoleResizeKeyDown;
+    destroy(): void;
+}

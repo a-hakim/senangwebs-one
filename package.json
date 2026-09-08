@@ -1,10 +1,18 @@
 {
   "name": "senangwebs-one",
-  "version": "2.0.4",
+  "version": "2.0.5",
   "description": "A web-based code editor and live previewer, inspired by Glitch and CodePen.",
   "main": "dist/swo.js",
+  "types": "dist/types/swo.d.ts",
+  "files": [
+    "dist",
+    "README.md"
+  ],
   "scripts": {
-    "build": "webpack --mode=production",
+    "build": "webpack --mode=production && tsc -p tsconfig.types.json",
+    "build:bundle": "webpack --mode=production",
+    "build:types": "tsc -p tsconfig.types.json",
+    "typecheck": "tsc --noEmit",
     "dev": "webpack --mode=development --watch"
   },
   "keywords": [
@@ -23,7 +31,7 @@
     "@types/node": "^25.0.10",
     "babel-loader": "^9.1.3",
     "css-loader": "^6.8.1",
-    "css-minimizer-webpack-plugin": "^7.0.4",
+    "css-minimizer-webpack-plugin": "^8.0.0",
     "mini-css-extract-plugin": "^2.7.6",
     "terser-webpack-plugin": "^5.3.16",
     "ts-loader": "^9.5.4",
@@ -35,10 +43,14 @@
     "@babel/runtime": "^7.28.6",
     "@bookklik/senangstart-icons": "^1.0.14",
     "@codemirror/autocomplete": "^6.20.0",
+    "@codemirror/commands": "^6.10.0",
     "@codemirror/lang-css": "^6.3.1",
     "@codemirror/lang-html": "^6.4.11",
     "@codemirror/lang-javascript": "^6.2.4",
     "@codemirror/lang-xml": "^6.1.0",
+    "@codemirror/language": "^6.12.0",
+    "@codemirror/lint": "^6.9.0",
+    "@codemirror/search": "^6.6.0",
     "@codemirror/state": "^6.5.4",
     "@codemirror/view": "^6.39.11",
     "@uiw/codemirror-theme-vscode": "^4.25.4",

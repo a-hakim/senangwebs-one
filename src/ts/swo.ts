@@ -1,15 +1,24 @@
-import "../css/swo.css"; // Import CSS to be processed by Webpack
-if (!customElements.get("ss-icon")) {
-  import("@bookklik/senangstart-icons");
-}
 import { UIManager, SWOElements } from "./modules/UIManager";
 import { EditorManager } from "./modules/EditorManager";
 import { PreviewManager } from "./modules/PreviewManager";
 import { ConsoleBridge } from "./modules/ConsoleBridge";
 
 export interface SWOOptions {
+  /** Initial code when no saved draft exists (or with resetOnLoad). An empty string is preserved. */
   code?: string | null;
-  storageKey?: string;
+  /**
+   * Stable localStorage key for draft persistence. Persistence is disabled
+   * when no key is supplied (or inherited from `data-swo-storage-key`).
+   * Previous versions generated a random key per page load, which could
+   * never restore drafts; a stable key is now required by design.
+   */
+  storageKey?: string | null;
+  /** Ignore any saved draft and start from `code` (or the demo). Default: false. */
+  resetOnLoad?: boolean;
+  /** Keep console output across preview refreshes. Default: false (console clears when the preview re-runs). */
+  preserveConsole?: boolean;
+  /** Base URL used to resolve relative assets in previews. Defaults to the host page's document base URI. */
+  assetBaseURL?: string;
 }
 
 // Augment HTMLElement to include swoInstance
@@ -22,12 +31,13 @@ declare global {
 class SWO {
   targetElement: HTMLElement;
   options: SWOOptions;
-  
+
   ui: UIManager;
   editor: EditorManager;
   preview: PreviewManager;
   consoleBridge: ConsoleBridge;
   private _boundWindowMessageHandler: ((event: MessageEvent) => void) | null = null;
+  private _destroyed: boolean = false;
 
   constructor(targetOrOptions?: string | HTMLElement | SWOOptions, optionsIfTarget?: SWOOptions) {
     let targetElement: HTMLElement | null = null;
@@ -54,26 +64,43 @@ class SWO {
       throw new Error("Target element not found");
     }
     this.targetElement = targetElement;
+
+    // Enforce one live instance per target (F10). A previous live instance is
+    // torn down first so its DOM, listeners, timers, and blob URLs cannot leak.
+    const existingInstance = targetElement.swoInstance;
+    if (existingInstance && !existingInstance.isDestroyed()) {
+      existingInstance.destroy();
+    }
+
     this.targetElement.classList.add("swo-container"); // Add base class for scoping
 
-    const instanceId = `swo-instance-${Math.random().toString(36).substring(2, 9)}`;
-    
-    // Validate and set options with proper type checking
-    const codeOption = typeof mergedOptions.code === 'string' ? mergedOptions.code :
-      (this.targetElement.dataset.swoCode || null);
-    
+    // Validate and set options with proper type checking.
+    // Empty-string code is intentional content, not a missing value (F08).
+    const codeOption =
+      mergedOptions.code !== undefined && mergedOptions.code !== null
+        ? mergedOptions.code
+        : this.targetElement.dataset.swoCode !== undefined
+          ? this.targetElement.dataset.swoCode
+          : null;
+
+    // Persistence requires a stable key; without one, drafts are not saved (F07).
+    const storageKey =
+      mergedOptions.storageKey !== undefined && mergedOptions.storageKey !== null
+        ? mergedOptions.storageKey
+        : (this.targetElement.dataset.swoStorageKey ?? null);
+
     this.options = {
       code: codeOption,
-      storageKey:
-        mergedOptions.storageKey ||
-        this.targetElement.dataset.swoStorageKey ||
-        `senangwebs-one-editor-content-${instanceId}`,
+      storageKey: storageKey,
+      resetOnLoad: mergedOptions.resetOnLoad === true,
+      preserveConsole: mergedOptions.preserveConsole === true,
+      assetBaseURL: mergedOptions.assetBaseURL,
     };
 
     // Initialize Modules
     this.ui = new UIManager(this.targetElement);
     this.consoleBridge = new ConsoleBridge();
-    
+
     // Create UI first to generate elements
     this.ui.createUI();
 
@@ -82,9 +109,9 @@ class SWO {
         this.consoleBridge.setConsoleOutputElement(this.ui.elements.consoleOutput);
     }
 
-
     this.preview = new PreviewManager({
-        getConsoleScript: () => this.consoleBridge.getIframeScript()
+        getConsoleScript: () => this.consoleBridge.getIframeScript(),
+        assetBaseURL: this.options.assetBaseURL
     });
 
     if (this.ui.elements.previewFrame && this.ui.elements.previewDevicesContainer) {
@@ -94,38 +121,52 @@ class SWO {
     this.editor = new EditorManager({
         code: this.options.code,
         storageKey: this.options.storageKey,
+        resetOnLoad: this.options.resetOnLoad,
         container: this.ui.elements.codeEditorContainer!,
         onUpdate: (code) => {
             this.updatePreview();
         }
     });
 
+    // Register this instance before running initialization steps so re-entrant
+    // construction and auto-initialization observe consistent ownership.
+    this.targetElement.swoInstance = this;
+
     this._initSteps();
   }
 
+  isDestroyed(): boolean {
+      return this._destroyed;
+  }
+
   _initSteps() {
-      // Init CodeMirror
-      this.editor.init();
-      
+      // Init CodeMirror from the final selected document (no redundant
+      // dispatch, save, or preview update during hydration).
+      this.editor.init(this.editor.resolveInitialCode());
+
       // Init Event Listeners (Wiring)
       this._initEventListeners();
 
       // Initial Layout
       this.ui.initialLayout();
 
-      // Load Code (Trigger initial preview update)
-      const initialCode = this.editor.loadCode();
-      this.updatePreview(initialCode); // Force initial update
+      // Single initial preview update
+      this.updatePreview(this.editor.getCode());
   }
 
-  updatePreview(code?: string) {
-      this.preview.update(code || this.editor.getCode());
+  updatePreview(code?: string | null) {
+      if (this._destroyed) return;
+      const codeToUse = code !== undefined && code !== null ? code : this.editor.getCode();
+      if (!this.options.preserveConsole) {
+          this.consoleBridge.clear(false);
+      }
+      this.preview.update(codeToUse);
   }
 
   _initEventListeners() {
     const el = this.ui.elements;
 
-    // Prettier
+    // Format
     if (el.codePrettierBtn) {
       el.codePrettierBtn.addEventListener("click", () => this.editor.formatCode());
     }
@@ -149,6 +190,8 @@ class SWO {
     if (el.toggleConsoleBtn) el.toggleConsoleBtn.addEventListener("click", () => this.ui.toggleConsole());
 
     // Only accept console messages from this instance's preview iframe.
+    // Message shape is validated inside ConsoleBridge (F12), so malformed or
+    // hostile payloads are dropped without throwing.
     this._boundWindowMessageHandler = (event: MessageEvent) => {
         const previewWindow = el.previewFrame?.contentWindow;
         if (!previewWindow || event.source !== previewWindow) return;
@@ -165,38 +208,25 @@ class SWO {
   resizePreviewDevice(width: string, height: string) {
       this.preview.resizeDevice(width, height);
   }
-  destroy() { 
+  getCode() { return this.editor.getCode(); }
+  setCode(code: string) { this.editor.setCode(code); this.updatePreview(); }
+  destroy() {
+      if (this._destroyed) return;
+      this._destroyed = true;
       if (this._boundWindowMessageHandler) {
           window.removeEventListener("message", this._boundWindowMessageHandler);
           this._boundWindowMessageHandler = null;
       }
-      this.editor.destroy(); 
+      this.ui.destroy();
+      this.editor.destroy();
       this.preview.destroy();
+      this.consoleBridge.destroy();
       // Clean up target
       this.targetElement.innerHTML = "";
       this.targetElement.classList.remove("swo-container");
-      delete this.targetElement.swoInstance;
-  }
-}
-
-// Auto-initialize
-function initializeSWO() {
-  document.querySelectorAll("[data-swo]").forEach((el) => {
-    const htmlEl = el as HTMLElement;
-    if (!htmlEl.swoInstance) {
-      htmlEl.swoInstance = new SWO(htmlEl, {}); 
-    }
-  });
-}
-
-if (typeof window !== "undefined") {
-  if (
-    document.readyState === "complete" ||
-    (document.readyState !== "loading")
-  ) {
-    initializeSWO();
-  } else {
-    document.addEventListener("DOMContentLoaded", initializeSWO);
+      if (this.targetElement.swoInstance === this) {
+          delete this.targetElement.swoInstance;
+      }
   }
 }
 

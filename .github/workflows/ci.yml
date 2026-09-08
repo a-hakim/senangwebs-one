@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Clean install from lockfile
+        run: npm ci --ignore-scripts
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Production build (bundle + type declarations)
+        run: npm run build
+
+      - name: Verify ES2020 syntax level of shipped bundles
+        run: |
+          node -e "
+          const acorn = require('acorn');
+          const fs = require('fs');
+          for (const f of ['dist/swo.min.js', 'dist/swo.js']) {
+            try {
+              acorn.parse(fs.readFileSync(f, 'utf8'), { ecmaVersion: 2020 });
+              console.log(f + ': ES2020 OK');
+            } catch (e) {
+              console.error(f + ': exceeds documented ES2020 target: ' + e.message);
+              process.exit(1);
+            }
+          }
+          "
+
+      - name: Dependency advisories (runtime)
+        run: npm audit --omit=dev
+
+      - name: Package inspection
+        run: npm pack --dry-run --ignore-scripts

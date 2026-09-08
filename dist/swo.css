@@ -1,5 +1,7 @@
-/* General Styles & Custom Properties */
-:root {
+/* General Styles & Custom Properties
+   Theme variables live on the component root (not :root) so multiple SWO
+   instances can be themed independently and host pages are untouched. */
+.swo-container {
   --swo-primary-color: #00ff99;
   --swo-secondary-color: #007370;
   --swo-dark-color: #18181b;
@@ -319,12 +321,13 @@
   display: none !important;
 }
 
-/* CodeMirror Specific Overrides */
-.cm-editor {
+/* CodeMirror Specific Overrides (scoped to SWO so host pages with their own
+   CodeMirror editors are unaffected) */
+.swo-container .cm-editor {
   height: 100%;
 }
 
-.cm-scroller {
+.swo-container .cm-scroller {
   overflow: auto;
 }
 

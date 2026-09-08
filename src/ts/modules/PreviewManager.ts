@@ -1,15 +1,38 @@
 
 import { ConsoleBridge } from "./ConsoleBridge";
+import { buildPreviewDocument } from "./PreviewDocument";
 
 export interface PreviewManagerOptions {
     getConsoleScript: () => string;
+    assetBaseURL?: string | null;
+}
+
+const SANDBOX_FLAGS = "allow-scripts allow-forms allow-modals allow-popups";
+const NEW_TAB_URL_TTL_MS = 30000;
+
+function buildNewTabWrapper(userDocUrl: string): string {
+    return `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Preview</title>
+<style>
+html, body { margin: 0; padding: 0; height: 100%; background: #ffffff; }
+iframe { display: block; width: 100%; height: 100%; border: 0; }
+</style>
+</head>
+<body>
+<iframe sandbox="${SANDBOX_FLAGS}" src="${userDocUrl}"></iframe>
+</body>
+</html>`;
 }
 
 export class PreviewManager {
     private previewFrame: HTMLIFrameElement | null = null;
     private previewDevicesContainer: HTMLElement | null = null;
-    
+
     private _currentPreviewUrl: string | null = null;
+    private _destroyed: boolean = false;
     private options: PreviewManagerOptions;
 
     constructor(options: PreviewManagerOptions) {
@@ -21,8 +44,19 @@ export class PreviewManager {
         this.previewDevicesContainer = devicesContainer;
     }
 
+    private resolveAssetBase(): string | null {
+        if (this.options.assetBaseURL) {
+            return this.options.assetBaseURL;
+        }
+        try {
+            return document.baseURI;
+        } catch (e) {
+            return null;
+        }
+    }
+
     update(userCode: string) {
-        if (!this.previewFrame) return;
+        if (!this.previewFrame || this._destroyed) return;
 
         // Cleanup previous URL
         if (this._currentPreviewUrl) {
@@ -30,22 +64,10 @@ export class PreviewManager {
             this._currentPreviewUrl = null;
         }
 
-        // Base Tag Injection (Pre-processing)
-        // This allows relative paths (e.g., ./img.png) to resolve against the current hosting page/base.
-        const baseUrl = window.location.origin + window.location.pathname.substring(0, window.location.pathname.lastIndexOf('/') + 1);
-        const baseTag = `<base href="${baseUrl}">`;
-        
-        // Simple injection logic: try to put it in head, otherwise prepend
-        let fullCode = "";
-        if (userCode.includes("<head>")) {
-            fullCode = userCode.replace("<head>", `<head>\n${baseTag}`);
-        } else if (userCode.includes("<html>")) {
-             fullCode = userCode.replace("<html>", `<html><head>${baseTag}</head>`);
-        } else {
-             fullCode = `${baseTag}\n${userCode}`;
-        }
-
-        fullCode = this.options.getConsoleScript() + fullCode;
+        const fullCode = buildPreviewDocument(userCode, {
+            baseUrl: this.resolveAssetBase(),
+            instrumentScript: this.options.getConsoleScript()
+        });
 
         const blob = new Blob([fullCode], { type: "text/html" });
         this._currentPreviewUrl = URL.createObjectURL(blob);
@@ -53,18 +75,35 @@ export class PreviewManager {
     }
 
     openNewTab(userCode: string) {
-        const fullCode = this.options.getConsoleScript() + userCode;
-        const blob = new Blob([fullCode], { type: "text/html" });
-        const url = URL.createObjectURL(blob);
-        const newTab = window.open(url, "_blank");
-    
-        setTimeout(() => {
-          URL.revokeObjectURL(url);
-        }, 5000);
-    
-        if (!newTab) {
-          URL.revokeObjectURL(url); 
-          alert("Popup blocked! Please allow popups for this site to open the preview in a new tab.");
+        if (this._destroyed) return;
+
+        // The user document itself is generated through the same pipeline as the
+        // inline preview (doctype preserved, base tag consistent across routes).
+        // No console bridge here: the top-level wrapper is not a console host.
+        const userDoc = buildPreviewDocument(userCode, {
+            baseUrl: this.resolveAssetBase()
+        });
+        const userBlob = new Blob([userDoc], { type: "text/html" });
+        const userUrl = URL.createObjectURL(userBlob);
+
+        // The new tab only ever shows a trusted wrapper; the user's code runs
+        // inside a sandboxed iframe without allow-same-origin, so it cannot
+        // reach the wrapper document or the embedding application's origin.
+        const wrapperBlob = new Blob([buildNewTabWrapper(userUrl)], { type: "text/html" });
+        const wrapperUrl = URL.createObjectURL(wrapperBlob);
+
+        const newTab = window.open(wrapperUrl, "_blank");
+        if (newTab) {
+            // Defense in depth: sever the opener relationship explicitly.
+            try { newTab.opener = null; } catch (e) { /* cross-origin: already isolated */ }
+            setTimeout(() => {
+                URL.revokeObjectURL(wrapperUrl);
+                URL.revokeObjectURL(userUrl);
+            }, NEW_TAB_URL_TTL_MS);
+        } else {
+            URL.revokeObjectURL(wrapperUrl);
+            URL.revokeObjectURL(userUrl);
+            alert("Popup blocked! Please allow popups for this site to open the preview in a new tab.");
         }
     }
 
@@ -76,13 +115,13 @@ export class PreviewManager {
         }
     }
 
-    // SW Message handling removed
-
-
     destroy() {
+        this._destroyed = true;
         if (this._currentPreviewUrl) {
             URL.revokeObjectURL(this._currentPreviewUrl);
             this._currentPreviewUrl = null;
         }
+        this.previewFrame = null;
+        this.previewDevicesContainer = null;
     }
 }

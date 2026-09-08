@@ -1,7 +1,7 @@
 ---
 name: senangwebs-one
 description: Embeddable live HTML/CSS/JS code editor with CodeMirror, real-time preview in sandboxed iframe, and integrated console.
-version: 2.0.4
+version: 2.0.5
 package: senangwebs-one
 ---
 

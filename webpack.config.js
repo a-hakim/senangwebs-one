@@ -8,8 +8,8 @@ module.exports = (env, argv) => {
 
   return {
     entry: {
-      swo: './src/ts/swo.ts',
-      'swo.min': './src/ts/swo.ts', // Separate entry for minified version
+      swo: './src/ts/main.ts',
+      'swo.min': './src/ts/main.ts', // Separate entry for minified version
     },
     output: {
       filename: '[name].js',

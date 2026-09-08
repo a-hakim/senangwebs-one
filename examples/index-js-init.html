@@ -54,10 +54,22 @@
     <script src="../dist/swo.min.js"></script>
 
     <script>
-      // Initialize SWO
+      // Initialize SWO.
+      // Note: once a draft has been saved under "swo-example-js-init",
+      // reloading the page restores the saved draft instead of the template.
+      // Pass resetOnLoad: true to always start from the fetched template.
       async function initSWO() {
-        const response = await fetch("./sample_html.txt");
-        const initialCode = await response.text();
+        let initialCode = null;
+        try {
+          const response = await fetch("./sample_html.txt");
+          if (!response.ok) {
+            throw new Error("Failed to load sample_html.txt: " + response.status);
+          }
+          initialCode = await response.text();
+        } catch (err) {
+          console.error("SWO example: could not load initial template.", err);
+          return;
+        }
 
         new SWO("#swo-editor-manual", {
           storageKey: "swo-example-js-init",

@@ -3,13 +3,13 @@
     "outDir": "./dist/",
     "noImplicitAny": true,
     "module": "esnext",
-    "target": "es6",
+    "target": "es2020",
     "allowJs": true,
     "moduleResolution": "node",
     "esModuleInterop": true,
     "sourceMap": true,
     "strict": true,
-    "lib": ["dom", "es2015", "es2017"],
+    "lib": ["dom", "es2020"],
     "skipLibCheck": true
   },
   "include": ["src/**/*"]

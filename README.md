@@ -15,8 +15,8 @@ SenangWebs One (SWO) is a versatile, embeddable web development environment that
 - **Error Handling:** Automatically captures unhandled JavaScript errors and promise rejections from the preview.
 - **Responsive Device Toggles:** Quickly switch preview dimensions to simulate desktop (100%), tablet (1070px), and mobile (390px × 844px) views.
 - **Resizable Panes:** Adjust the layout by dragging resize handles between editor/preview and preview/console panes.
-- **Code Formatting:** Built-in "Prettier" button using js-beautify for HTML formatting.
-- **Persistent Code:** Automatically saves code to `localStorage` with customizable storage keys for continuity across sessions.
+- **Code Formatting:** Built-in "Format" button using js-beautify for HTML formatting.
+- **Persistent Code:** Automatically saves code to `localStorage` when a stable storage key is provided, for continuity across sessions.
 - **Toggle UI Elements:** Show/hide the code editor and console panes independently for flexible layouts.
 - **Open in New Tab:** Preview your creation in a full browser tab with popup handling.
 - **Easy Integration:** Initialize via simple data attributes or JavaScript constructor.
@@ -25,8 +25,8 @@ SenangWebs One (SWO) is a versatile, embeddable web development environment that
 
 ## Examples
 
-1. [https://unpkg.com/senangwebs-one@latest/examples/index-auto-init.html](https://unpkg.com/senangwebs-one@latest/examples/index-auto-init.html)
-2. [https://unpkg.com/senangwebs-one@latest/examples/index-js-init.html](https://unpkg.com/senangwebs-one@latest/examples/index-js-init.html)
+1. [https://github.com/a-hakim/senangwebs-one/tree/master/examples/index-auto-init.html](https://github.com/a-hakim/senangwebs-one/blob/master/examples/index-auto-init.html)
+2. [https://github.com/a-hakim/senangwebs-one/tree/master/examples/index-js-init.html](https://github.com/a-hakim/senangwebs-one/blob/master/examples/index-js-init.html)
 
 ## Installation
 
@@ -99,7 +99,7 @@ Simply add the `data-swo` attribute to a container element. SWO will automatical
 - `data-swo`: (Required) Marks the container element for SWO initialization.
 - `data-swo-code`: (Optional) A string of HTML code to load initially. If not provided, default demo code is used.
   _Note: For complex initial code, JavaScript initialization is recommended._
-- `data-swo-storage-key`: (Optional) A custom key for `localStorage`. If not provided, a unique key is automatically generated for each instance.
+- `data-swo-storage-key`: (Optional) A stable `localStorage` key for draft persistence. **If not provided, persistence is disabled.** (A saved draft always takes precedence over `data-swo-code` unless `resetOnLoad` is set.)
 
 ### 2. Using JavaScript Initialization
 
@@ -144,8 +144,15 @@ For complex initial code (especially with `<script>` tags), fetch from a separat
 
 - `targetElementOrSelector`: A DOM element or a CSS selector string for the container where SWO will be rendered.
 - `options` (Object, Optional):
-  - `code` (String): Initial HTML code to load into the editor. Defaults to a demo HTML structure with interactive examples.
-  - `storageKey` (String): Custom key for `localStorage` to save and load editor content. Defaults to a unique generated key per instance (e.g., `senangwebs-one-editor-content-abc123`).
+  - `code` (String | null): Initial HTML code to load into the editor when no saved draft exists. Defaults to a demo HTML structure with interactive examples. An explicit empty string is preserved as an empty document.
+  - `storageKey` (String | null): Stable `localStorage` key used to save and restore editor drafts. **Persistence is disabled when omitted.** When a saved draft exists, it takes precedence over `code` on load.
+  - `resetOnLoad` (Boolean, default `false`): Ignore any saved draft and start from `code` (or the demo). Use this to intentionally re-seed a template.
+  - `preserveConsole` (Boolean, default `false`): Keep console output across preview refreshes. By default the console clears whenever the preview re-runs.
+  - `assetBaseURL` (String): Base URL used to resolve relative assets (images, stylesheets, scripts) in previews. Defaults to the host page's document base URI.
+
+Only one live SWO instance is allowed per target element. Constructing a new
+instance on the same element destroys the previous one first, so UI, listeners,
+timers, and preview resources are never duplicated.
 
 ## Public Methods
 
@@ -173,6 +180,10 @@ editor.resizePreviewDevice("100%", "100%"); // Desktop
 editor.resizePreviewDevice("1070px", "100%"); // Tablet
 editor.resizePreviewDevice("390px", "844px"); // Mobile
 
+// Inspect or replace the document
+const code = editor.getCode();
+editor.setCode("<h1>Replaced</h1>"); // Updates the preview too
+
 // Clean up the instance
 editor.destroy();
 ```
@@ -185,6 +196,8 @@ editor.destroy();
 - `toggleCodeEditor()`: Show/hide the code editor pane
 - `toggleConsole()`: Show/hide the console pane
 - `resizePreviewDevice(width, height)`: Set custom preview dimensions
+- `getCode()`: Return the current editor document as a string
+- `setCode(code)`: Replace the editor document and refresh the preview
 - `destroy()`: Clean up the instance, preview resources, and global event listeners
 
 Each instance filters console messages by its own preview iframe. This prevents
@@ -194,7 +207,7 @@ instances share a page.
 ## Interface Overview
 
 - **Code Editor (Left Pane):** A powerful editor for writing HTML, CSS (inline `<style>` tags), and JavaScript (inline `<script>` tags).
-  - **Prettier Button:** Formats the HTML code in the editor using js-beautify.
+  - **Format Button:** Formats the HTML code in the editor using js-beautify.
   - **Features:** Syntax highlighting, auto-completion, error detection, and VS Code-like editing experience.
 - **Vertical Resize Handle:** Drag to adjust the width ratio between editor and preview/console panes.
 - **Right Pane:**
@@ -227,17 +240,33 @@ SWO includes an intelligent console bridge that automatically captures all conso
 - **Object Serialization:** Intelligently handles complex objects, circular references, DOM elements, and functions
 - **Visual Feedback:** Each message type has distinct styling and icons for easy identification
 - **Security:** Uses secure postMessage communication between iframe and parent window
+- **Resource Limits:** Arguments per message, serialized string length, retained rows, and message rate are all capped so runaway preview code cannot exhaust the host page. Messages beyond the rate limit are dropped and reported. The console clears by default whenever the preview re-runs (set `preserveConsole: true` to change this).
+
+## Preview Isolation
+
+Both preview routes execute user code in a sandboxed frame **without** `allow-same-origin`, so preview scripts run with an opaque origin: they cannot access the host page's DOM, cookies, or `localStorage`.
+
+- **Inline preview:** a sandboxed iframe created by SWO.
+- **Open in New Tab:** a trusted wrapper document opened in a new tab (with the opener relationship severed); the user's code runs inside a sandboxed iframe within that wrapper.
+
+Consequences to be aware of:
+
+- Preview code runs on an opaque origin, so `localStorage`, cookies, and same-origin fetches from within the preview are unavailable or restricted.
+- Relative assets resolve against the host page's base URI by default (configurable via `assetBaseURL`).
+- SWO relies on postMessage for console forwarding; ensure your CSP allows `postMessage` and iframe usage.
+
+**Threat model:** user code executed in the preview is untrusted by design. The sandbox contains it, but for highly sensitive deployments, host SWO on a dedicated origin that holds no credentials or sensitive storage.
 
 ## Browser Support
 
-SenangWebs One is designed to work on all modern browsers that support ES6+ features:
+SenangWebs One targets browsers with full ES2020 support (the shipped bundle uses ES2020 syntax and is not downleveled):
 
-- **Chrome** 60+ (recommended)
-- **Firefox** 55+
-- **Safari** 11+
-- **Edge** 79+ (Chromium-based)
+- **Chrome** 80+ (recommended)
+- **Edge** 80+ (Chromium-based)
+- **Firefox** 80+
+- **Safari** 13.1+
 
-**Note:** Internet Explorer is not supported due to ES6+ requirements.
+**Note:** Internet Explorer and legacy browsers without ES2020 support are not supported. `ResizeObserver`-dependent editor features require the browsers listed above.
 
 ## Troubleshooting
 
@@ -254,8 +283,16 @@ If console messages aren't appearing:
 For better performance with large code:
 
 1. **Debouncing:** SWO automatically debounces preview updates (300ms)
-2. **Multiple Instances:** Each instance uses unique storage keys automatically
+2. **Multiple Instances:** Give each instance its own explicit `storageKey` if you want per-instance draft persistence
 3. **Memory:** Call `destroy()` method when removing SWO instances to prevent memory leaks
+
+### Migrating from 2.0.x
+
+- **Storage keys:** Persistence now requires a stable `storageKey` (or `data-swo-storage-key`). Without one, drafts are not saved. 2.0.x generated a random key on every page load, so drafts could never be restored anyway.
+- **Draft precedence:** A saved draft now takes precedence over `code`/`data-swo-code` on load. Pass `resetOnLoad: true` to intentionally re-seed the template.
+- **Console:** The console clears when the preview re-runs by default; set `preserveConsole: true` to keep output.
+- **Service worker:** The old request/response preview service worker (`sw.js`) has been removed. If your site registered it from an earlier release, unregister it explicitly (e.g. `navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister()))`); deleting the file alone does not unregister clients.
+- **Browser support:** The bundle targets ES2020; see the Browser Support section.
 
 ## Contributing
 
