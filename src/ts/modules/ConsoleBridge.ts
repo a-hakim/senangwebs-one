@@ -154,6 +154,7 @@ export class ConsoleBridge {
         if (typeof msg.type !== "string") return;
 
         if (msg.type === "iframe-ready") {
+            if (!this._acquireRateSlot()) return;
             this.logSpecialMessage("Console connected.", "swo-console-connected");
             return;
         }
@@ -164,6 +165,7 @@ export class ConsoleBridge {
         if (typeof method !== "string" || !ALLOWED_METHODS.has(method)) return;
 
         if (method === "clear") {
+            if (!this._acquireRateSlot()) return;
             this.clear(false); // false = cleared by iframe
             this.logSpecialMessage("Console cleared by iframe.", "swo-console-cleared");
             return;
@@ -172,8 +174,9 @@ export class ConsoleBridge {
         let args: string[] = [];
         if (msg.args !== undefined && msg.args !== null) {
             if (!Array.isArray(msg.args)) return;
-            if (msg.args.some((arg) => typeof arg !== "string")) return;
-            args = (msg.args as string[]).slice(0, MAX_ARGS).map((arg) =>
+            const boundedArgs = msg.args.slice(0, MAX_ARGS);
+            if (boundedArgs.some((arg) => typeof arg !== "string")) return;
+            args = (boundedArgs as string[]).map((arg) =>
                 arg.length > MAX_ARG_LENGTH ? arg.slice(0, MAX_ARG_LENGTH) + "\u2026[truncated]" : arg
             );
         }
@@ -270,16 +273,17 @@ export class ConsoleBridge {
         output.appendChild(messageLine);
 
         // Bound the number of retained rows (F13): drop the oldest lines.
-        while (output.childElementCount > MAX_ROWS) {
-            const oldest = output.firstElementChild;
-            if (!oldest) break;
-            output.removeChild(oldest);
-        }
+        this._trimRows();
 
         output.scrollTop = output.scrollHeight;
     }
 
     clear(byEditor: boolean) {
+        if (this._dropNoticeTimer) {
+            clearTimeout(this._dropNoticeTimer);
+            this._dropNoticeTimer = null;
+        }
+        this._droppedCount = 0;
         if (!this.consoleOutput) return;
 
         this.consoleOutput.innerHTML = "";
@@ -297,7 +301,15 @@ export class ConsoleBridge {
         msgDiv.className = `swo-console-special-message ${className}`;
         msgDiv.textContent = text;
         this.consoleOutput.appendChild(msgDiv);
+        this._trimRows();
         this.consoleOutput.scrollTop = this.consoleOutput.scrollHeight;
+    }
+
+    private _trimRows() {
+        if (!this.consoleOutput) return;
+        while (this.consoleOutput.childElementCount > MAX_ROWS) {
+            this.consoleOutput.firstElementChild?.remove();
+        }
     }
 
     destroy() {

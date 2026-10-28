@@ -1,6 +1,6 @@
 {
   "name": "senangwebs-one",
-  "version": "2.0.5",
+  "version": "2.1.0",
   "description": "A web-based code editor and live previewer, inspired by Glitch and CodePen.",
   "main": "dist/swo.js",
   "types": "dist/types/swo.d.ts",
@@ -9,6 +9,7 @@
     "README.md"
   ],
   "scripts": {
+    "prepack": "npm run build",
     "build": "webpack --mode=production && tsc -p tsconfig.types.json",
     "build:bundle": "webpack --mode=production",
     "build:types": "tsc -p tsconfig.types.json",

@@ -12,9 +12,6 @@ import { lintKeymap } from "@codemirror/lint";
 
 // Language Support
 import { html } from "@codemirror/lang-html";
-import { css } from "@codemirror/lang-css";
-import { javascript } from "@codemirror/lang-javascript";
-import { xml } from "@codemirror/lang-xml";
 
 // Theme
 import { vscodeDark } from "@uiw/codemirror-theme-vscode";
@@ -118,9 +115,6 @@ export class EditorManager {
             extensions: [
                 basicSetup,
                 html({ autoCloseTags: true, matchClosingTags: true }),
-                css(),
-                javascript(),
-                xml(),
                 vscodeDark,
                 updateListener
             ]
@@ -134,6 +128,13 @@ export class EditorManager {
 
     getCode(): string {
         return this.editorView ? this.editorView.state.doc.toString() : "";
+    }
+
+    cancelPendingUpdate() {
+        if (this._debounceTimeout) {
+            clearTimeout(this._debounceTimeout);
+            this._debounceTimeout = null;
+        }
     }
 
     setCode(code: string) {
@@ -178,10 +179,7 @@ export class EditorManager {
 
     destroy() {
         this._disposed = true;
-        if (this._debounceTimeout) {
-            clearTimeout(this._debounceTimeout);
-            this._debounceTimeout = null;
-        }
+        this.cancelPendingUpdate();
         if (this.editorView) {
             this.editorView.destroy();
             this.editorView = null;

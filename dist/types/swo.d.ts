@@ -18,6 +18,10 @@ export interface SWOOptions {
     preserveConsole?: boolean;
     /** Base URL used to resolve relative assets in previews. Defaults to the host page's document base URI. */
     assetBaseURL?: string;
+    layout?: "horizontal" | "vertical";
+    layoutDirection?: "normal" | "reverse";
+    headless?: boolean;
+    primaryColor?: string;
 }
 declare global {
     interface HTMLElement {

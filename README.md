@@ -97,6 +97,10 @@ Simply add the `data-swo` attribute to a container element. SWO will automatical
 **Available Data Attributes:**
 
 - `data-swo`: (Required) Marks the container element for SWO initialization.
+- `data-swo-layout`: (Optional) `horizontal` (default) or `vertical` to stack the editor above the preview.
+- `data-swo-layout-direction`: (Optional) `normal` (default) or `reverse` to place the editor after the preview.
+- `data-swo-headless`: (Optional) Set to `true` (or use an empty attribute) to omit built-in controls. Set to `false` to keep them.
+- `data-swo-primary-color`: (Optional) Custom brand accent color, such as `#6366f1`. Sets `--swo-primary-color` for this instance's generated UI.
 - `data-swo-code`: (Optional) A string of HTML code to load initially. If not provided, default demo code is used.
   _Note: For complex initial code, JavaScript initialization is recommended._
 - `data-swo-storage-key`: (Optional) A stable `localStorage` key for draft persistence. **If not provided, persistence is disabled.** (A saved draft always takes precedence over `data-swo-code` unless `resetOnLoad` is set.)
@@ -149,6 +153,35 @@ For complex initial code (especially with `<script>` tags), fetch from a separat
   - `resetOnLoad` (Boolean, default `false`): Ignore any saved draft and start from `code` (or the demo). Use this to intentionally re-seed a template.
   - `preserveConsole` (Boolean, default `false`): Keep console output across preview refreshes. By default the console clears whenever the preview re-runs.
   - `assetBaseURL` (String): Base URL used to resolve relative assets (images, stylesheets, scripts) in previews. Defaults to the host page's document base URI.
+  - `layout` (`"horizontal"` | `"vertical"`, default `"horizontal"`): Display editor and preview side by side, or stack the editor above the preview. The divider supports dragging, arrow keys (Up/Down vertically, Left/Right horizontally), Shift for larger steps, and double-click to reset the split.
+  - `layoutDirection` (`"normal"` | `"reverse"`, default `"normal"`): Reverse the editor/preview order independently of layout. With `horizontal`, the editor appears on the right; with `vertical`, it appears below the preview and console. Divider dragging and arrow keys follow the visual direction. The preview/console order is unchanged.
+  - `headless` (Boolean, default `false`): Omit the bottom toolbar, Format button, and console header/clear button. Editor, preview, resize dividers, and public API remain available; this is chrome-free embedding, not DOM-free/server-side operation. The console starts hidden and can be shown with `toggleConsole()`.
+  - `primaryColor` (String): Custom brand accent applied through `--swo-primary-color` on the generated UI wrapper. Accepts browser-supported CSS colors, including hex, RGB, HSL, and `var(--brand-accent)`. Omitted or invalid values leave existing CSS theming unchanged (default `#00ff99`). The override is removed with the generated UI on destruction/reinitialization, without modifying the host element's inline styles.
+
+JavaScript options override their corresponding data attributes, including `headless: false`.
+
+```javascript
+const editor = new SWO('#my-editor', {
+  layout: 'vertical',
+  layoutDirection: 'reverse',
+  headless: true
+});
+// Connect your own controls to editor.formatCode(), editor.toggleConsole(), etc.
+```
+
+Or auto-initialize with `<div data-swo data-swo-layout="vertical" data-swo-layout-direction="reverse" data-swo-headless style="height: 600px;"></div>`.
+
+### Custom Brand Accent
+
+```javascript
+new SWO('#my-editor', { primaryColor: '#6366f1' });
+```
+
+```html
+<div data-swo data-swo-primary-color="#6366f1" style="height: 600px;"></div>
+```
+
+The accent affects existing SWO controls and focus indicators that use `--swo-primary-color`, not preview content or CodeMirror syntax colors. JavaScript `primaryColor` takes precedence over the data attribute. Choose a color with sufficient contrast against the dark UI.
 
 Only one live SWO instance is allowed per target element. Constructing a new
 instance on the same element destroys the previous one first, so UI, listeners,
@@ -191,7 +224,7 @@ editor.destroy();
 **Available Methods:**
 
 - `updatePreview()`: Manually refresh the preview iframe
-- `formatCode()`: Format the HTML code using js-beautify (requires js-beautify library)
+- `formatCode()`: Format the HTML code using the bundled js-beautify library
 - `openPreviewInNewTab()`: Open current preview in a new browser tab
 - `toggleCodeEditor()`: Show/hide the code editor pane
 - `toggleConsole()`: Show/hide the console pane
@@ -208,8 +241,8 @@ instances share a page.
 
 - **Code Editor (Left Pane):** A powerful editor for writing HTML, CSS (inline `<style>` tags), and JavaScript (inline `<script>` tags).
   - **Format Button:** Formats the HTML code in the editor using js-beautify.
-  - **Features:** Syntax highlighting, auto-completion, error detection, and VS Code-like editing experience.
-- **Vertical Resize Handle:** Drag to adjust the width ratio between editor and preview/console panes.
+  - **Features:** Syntax highlighting, auto-completion, and VS Code-like editing experience. No static lint provider is configured by default; runtime errors appear in the console.
+- **Editor/Preview Resize Handle:** Drag to adjust widths in horizontal layout or heights in vertical layout. Reverse direction changes pane order without changing reading and keyboard focus order relative to the visual layout.
 - **Right Pane:**
   - **Preview Pane (Top):** Displays the live rendering of your code in a sandboxed iframe.
     - **Auto-refresh:** Updates automatically when code changes (300ms debounce).
@@ -253,7 +286,8 @@ Consequences to be aware of:
 
 - Preview code runs on an opaque origin, so `localStorage`, cookies, and same-origin fetches from within the preview are unavailable or restricted.
 - Relative assets resolve against the host page's base URI by default (configurable via `assetBaseURL`).
-- SWO relies on postMessage for console forwarding; ensure your CSP allows `postMessage` and iframe usage.
+- A strict Content Security Policy must permit `blob:` preview frames through `frame-src` and permit the scripts/styles used in those frames. There is no CSP directive for allowing `postMessage` itself.
+- Sandboxing limits origin access, not CPU time or network access. Infinite loops can still freeze the browser; do not treat SWO as a resource-isolated execution service.
 
 **Threat model:** user code executed in the preview is untrusted by design. The sandbox contains it, but for highly sensitive deployments, host SWO on a dedicated origin that holds no credentials or sensitive storage.
 
@@ -276,7 +310,7 @@ If console messages aren't appearing:
 
 1. **Check Browser Console:** Look for any security or CORS errors
 2. **Iframe Restrictions:** Some browser security settings may block iframe communication
-3. **Content Security Policy:** Ensure your CSP allows iframe execution and postMessage
+3. **Content Security Policy:** Check `frame-src` for `blob:` frames and script/style restrictions for preview code and the injected console bridge
 
 ### Performance Issues
 

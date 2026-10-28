@@ -1,7 +1,7 @@
 ---
 name: senangwebs-one
 description: Embeddable live HTML/CSS/JS code editor with CodeMirror, real-time preview in sandboxed iframe, and integrated console.
-version: 2.0.5
+version: 2.1.0
 package: senangwebs-one
 ---
 
@@ -25,16 +25,21 @@ Start in `C:\wamp64\www\sw-libraries\senangwebs-one`. Read `README.md`, `package
 | `data-swo` | Editor instance flag |
 | `data-swo-code` | Initial code content |
 | `data-swo-storage-key` | localStorage key for code persistence |
+| `data-swo-layout` | `horizontal` or `vertical` split |
+| `data-swo-layout-direction` | `normal` or `reverse` pane order |
+| `data-swo-headless` | Empty/`true` removes controls; `false` keeps them |
+| `data-swo-primary-color` | Brand accent CSS color mapped to `--swo-primary-color` |
 
 ## JavaScript API
 
 ```js
 const editor = new SWO(target, {
   code,
-  storageKey
+  storageKey,
+  primaryColor: '#6366f1'
 })
 
-editor.updatePreview()         // force preview refresh (300ms debounce default)
+editor.updatePreview()         // immediate preview refresh; typing is debounced 300ms
 editor.formatCode()            // format with js-beautify
 editor.openPreviewInNewTab()   // open preview in separate window
 editor.toggleCodeEditor()      // show/hide code editor pane
@@ -46,7 +51,7 @@ editor.destroy()               // cleanup
 ## Focus Areas
 
 - CodeMirror 6 integration: HTML, CSS, JavaScript language support with syntax highlighting
-- Preview iframe: sandboxed, srcdoc injection, 300ms debounced auto-refresh
+- Preview iframe: sandboxed blob document, 300ms debounced auto-refresh
 - Console capture: intercept `console.log/warn/error/info`, `onerror`, unhandled rejections
 - Responsive device toggles: desktop/tablet/mobile widths on preview pane
 - Resizable split panes: editor | preview
@@ -61,7 +66,7 @@ editor.destroy()               // cleanup
 - Sandbox security: never allow preview code to access parent window
 - Console capture: listen to all console methods and postMessage from iframe
 - Lifecycle cleanup: remove global listeners in `destroy()` and keep instance consoles isolated
-- Test with code that throws errors, infinite loops (should be isolated), and large payloads
+- Ask before running unit tests. Sandbox origin isolation is not a CPU quota; infinite loops may freeze the browser.
 - Update README when API changes; keep examples copy-pasteable
 
 ## Validation

@@ -1,3 +1,4 @@
+import type { SWOOptions } from "../swo";
 export interface SWOElements {
     editorPane?: HTMLElement;
     codeEditorContainer?: HTMLElement;
@@ -23,15 +24,24 @@ export interface SWOElements {
     consoleUIElements?: NodeListOf<Element>;
 }
 export declare class UIManager {
+    private static activeResizeManager;
     elements: SWOElements;
     private targetElement;
     private isResizingPanes;
     private isResizingConsole;
-    private _initialMouseX;
-    private _initialEditorWidth;
+    private _initialPointerPosition;
+    private _initialEditorSize;
+    private readonly isVertical;
+    private readonly isReversed;
+    private readonly headless;
+    private readonly primaryColor;
+    private panePointerId;
+    private consolePointerId;
+    private previousCursor;
+    private previousUserSelect;
     private _initialMouseYConsole;
     private _initialPreviewHeight;
-    constructor(targetElement: HTMLElement);
+    constructor(targetElement: HTMLElement, options?: Pick<SWOOptions, "layout" | "layoutDirection" | "headless" | "primaryColor">);
     createUI(): void;
     cacheElements(): void;
     initialLayout(): void;
@@ -44,7 +54,7 @@ export declare class UIManager {
     private _onPaneResizePointerUp;
     private _onPaneResizePointerCancel;
     private _endPaneResize;
-    private _applyPaneWidth;
+    private _applyPaneSize;
     private _onPaneResizeKeyDown;
     private _onPaneResizeDoubleClick;
     private _onConsoleResizePointerDown;
@@ -54,5 +64,6 @@ export declare class UIManager {
     private _endConsoleResize;
     private _applyPreviewHeight;
     private _onConsoleResizeKeyDown;
+    private _claimResize;
     destroy(): void;
 }

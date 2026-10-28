@@ -15,6 +15,7 @@ export declare class EditorManager {
     resolveInitialCode(): string;
     init(initialCode: string): void;
     getCode(): string;
+    cancelPendingUpdate(): void;
     setCode(code: string): void;
     _saveCode(code: string): void;
     formatCode(): void;

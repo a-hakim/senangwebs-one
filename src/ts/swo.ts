@@ -19,6 +19,10 @@ export interface SWOOptions {
   preserveConsole?: boolean;
   /** Base URL used to resolve relative assets in previews. Defaults to the host page's document base URI. */
   assetBaseURL?: string;
+  layout?: "horizontal" | "vertical";
+  layoutDirection?: "normal" | "reverse";
+  headless?: boolean;
+  primaryColor?: string;
 }
 
 // Augment HTMLElement to include swoInstance
@@ -95,10 +99,14 @@ class SWO {
       resetOnLoad: mergedOptions.resetOnLoad === true,
       preserveConsole: mergedOptions.preserveConsole === true,
       assetBaseURL: mergedOptions.assetBaseURL,
+      layout: (mergedOptions.layout ?? this.targetElement.dataset.swoLayout) === "vertical" ? "vertical" : "horizontal",
+      layoutDirection: (mergedOptions.layoutDirection ?? this.targetElement.dataset.swoLayoutDirection) === "reverse" ? "reverse" : "normal",
+      headless: mergedOptions.headless ?? (this.targetElement.dataset.swoHeadless === "true" || this.targetElement.dataset.swoHeadless === ""),
+      primaryColor: mergedOptions.primaryColor ?? this.targetElement.dataset.swoPrimaryColor,
     };
 
     // Initialize Modules
-    this.ui = new UIManager(this.targetElement);
+    this.ui = new UIManager(this.targetElement, this.options);
     this.consoleBridge = new ConsoleBridge();
 
     // Create UI first to generate elements
@@ -132,7 +140,12 @@ class SWO {
     // construction and auto-initialization observe consistent ownership.
     this.targetElement.swoInstance = this;
 
-    this._initSteps();
+    try {
+        this._initSteps();
+    } catch (error) {
+        this.destroy();
+        throw error;
+    }
   }
 
   isDestroyed(): boolean {
@@ -149,6 +162,7 @@ class SWO {
 
       // Initial Layout
       this.ui.initialLayout();
+      this.resizePreviewDevice("100%", "100%");
 
       // Single initial preview update
       this.updatePreview(this.editor.getCode());
@@ -156,6 +170,7 @@ class SWO {
 
   updatePreview(code?: string | null) {
       if (this._destroyed) return;
+      this.editor.cancelPendingUpdate();
       const codeToUse = code !== undefined && code !== null ? code : this.editor.getCode();
       if (!this.options.preserveConsole) {
           this.consoleBridge.clear(false);
@@ -179,9 +194,9 @@ class SWO {
     }
 
     // Control Panel Buttons
-    if (el.resizeDesktopBtn) el.resizeDesktopBtn.addEventListener("click", () => this.preview.resizeDevice("100%", "100%"));
-    if (el.resizeTabletBtn) el.resizeTabletBtn.addEventListener("click", () => this.preview.resizeDevice("1070px", "100%"));
-    if (el.resizeMobileBtn) el.resizeMobileBtn.addEventListener("click", () => this.preview.resizeDevice("390px", "844px"));
+    if (el.resizeDesktopBtn) el.resizeDesktopBtn.addEventListener("click", () => this.resizePreviewDevice("100%", "100%"));
+    if (el.resizeTabletBtn) el.resizeTabletBtn.addEventListener("click", () => this.resizePreviewDevice("1070px", "100%"));
+    if (el.resizeMobileBtn) el.resizeMobileBtn.addEventListener("click", () => this.resizePreviewDevice("390px", "844px"));
 
     if (el.refreshPreviewBtn) el.refreshPreviewBtn.addEventListener("click", () => this.updatePreview());
     if (el.openNewTabBtn) el.openNewTabBtn.addEventListener("click", () => this.preview.openNewTab(this.editor.getCode()));
@@ -206,7 +221,12 @@ class SWO {
   toggleCodeEditor() { this.ui.toggleCodeEditor(); }
   toggleConsole() { this.ui.toggleConsole(); }
   resizePreviewDevice(width: string, height: string) {
+      if (this._destroyed) return;
       this.preview.resizeDevice(width, height);
+      const el = this.ui.elements;
+      this.ui.updateButtonActiveState(el.resizeDesktopBtn, width === "100%" && height === "100%");
+      this.ui.updateButtonActiveState(el.resizeTabletBtn, width === "1070px" && height === "100%");
+      this.ui.updateButtonActiveState(el.resizeMobileBtn, width === "390px" && height === "844px");
   }
   getCode() { return this.editor.getCode(); }
   setCode(code: string) { this.editor.setCode(code); this.updatePreview(); }

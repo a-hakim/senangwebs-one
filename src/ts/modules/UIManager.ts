@@ -1,3 +1,5 @@
+import type { SWOOptions } from "../swo";
+
 export interface SWOElements {
     editorPane?: HTMLElement;
     codeEditorContainer?: HTMLElement;
@@ -24,25 +26,38 @@ export interface SWOElements {
 }
 
 export class UIManager {
+    private static activeResizeManager: UIManager | null = null;
     elements: SWOElements = {};
 
     private targetElement: HTMLElement;
     private isResizingPanes: boolean = false;
     private isResizingConsole: boolean = false;
 
-    private _initialMouseX: number = 0;
-    private _initialEditorWidth: number = 0;
+    private _initialPointerPosition: number = 0;
+    private _initialEditorSize: number = 0;
+    private readonly isVertical: boolean;
+    private readonly isReversed: boolean;
+    private readonly headless: boolean;
+    private readonly primaryColor: string | undefined;
+    private panePointerId: number | null = null;
+    private consolePointerId: number | null = null;
+    private previousCursor: string = "";
+    private previousUserSelect: string = "";
 
     private _initialMouseYConsole: number = 0;
     private _initialPreviewHeight: number = 0;
 
-    constructor(targetElement: HTMLElement) {
+    constructor(targetElement: HTMLElement, options: Pick<SWOOptions, "layout" | "layoutDirection" | "headless" | "primaryColor"> = {}) {
         this.targetElement = targetElement;
+        this.isVertical = options.layout === "vertical";
+        this.isReversed = options.layoutDirection === "reverse";
+        this.headless = options.headless === true;
+        this.primaryColor = options.primaryColor;
     }
 
     createUI() {
         this.targetElement.innerHTML = `
-            <div class="swo-main-wrapper">
+            <div class="swo-main-wrapper${this.isVertical ? " swo-layout-vertical" : ""}${this.isReversed ? " swo-layout-reverse" : ""}${this.headless ? " swo-headless" : ""}">
                 <section class="swo-panel-editor-preview">
                     <div class="swo-editor-pane">
                         <div class="swo-editor-wrapper">
@@ -51,7 +66,7 @@ export class UIManager {
                         <button type="button" class="swo-code-prettier-btn" aria-label="Format code"><ss-icon icon="sparkles" thickness="2.2"></ss-icon> Format</button>
                     </div>
 
-                    <div class="swo-resize-handle" role="separator" aria-orientation="vertical" aria-label="Resize editor and preview panes" tabindex="0"></div>
+                    <div class="swo-resize-handle" role="separator" aria-orientation="vertical" aria-label="Resize editor and preview panes" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" tabindex="0"></div>
 
                     <div class="swo-right-pane">
                         <div class="swo-preview-pane-container">
@@ -60,7 +75,7 @@ export class UIManager {
                             </div>
                         </div>
 
-                        <div class="swo-resize-handle-console" role="separator" aria-orientation="horizontal" aria-label="Resize preview and console panes" tabindex="0"></div>
+                        <div class="swo-resize-handle-console" role="separator" aria-orientation="horizontal" aria-label="Resize preview and console panes" aria-valuemin="0" aria-valuemax="100" aria-valuenow="66" tabindex="0"></div>
 
                         <div class="swo-console-container">
                             <div class="swo-console-header">
@@ -104,7 +119,23 @@ export class UIManager {
                 </section>
             </div>
         `;
+        if (typeof this.primaryColor === "string" && CSS.supports("color", this.primaryColor)) {
+            const wrapper = this.targetElement.querySelector<HTMLElement>(".swo-main-wrapper");
+            wrapper?.style.setProperty("--swo-primary-color", this.primaryColor);
+        }
+        if (this.headless) {
+            this.targetElement.querySelectorAll(".swo-panel-control, .swo-code-prettier-btn, .swo-console-header").forEach(element => element.remove());
+        }
         this.cacheElements();
+        if (this.isReversed) {
+            const el = this.elements;
+            const panel = el.editorPane?.parentElement;
+            if (panel && el.editorPane && el.rightPane && el.resizeHandle) {
+                panel.insertBefore(el.rightPane, el.editorPane);
+                panel.insertBefore(el.resizeHandle, el.editorPane);
+            }
+        }
+        this.elements.resizeHandle?.setAttribute("aria-orientation", this.isVertical ? "horizontal" : "vertical");
         this.initResizeListeners();
     }
 
@@ -142,14 +173,14 @@ export class UIManager {
     initialLayout() {
         if (!this.elements.editorPane || !this.elements.consoleUIElements || !this.elements.previewPaneContainer || !this.elements.rightPane) return;
 
-        this.elements.editorPane.style.width = "calc(50% - 0.25rem)";
+        this._onPaneResizeDoubleClick();
 
         // Hide console initially
         this.elements.consoleUIElements.forEach((element) =>
             element.classList.add("swo-hidden")
         );
         this.updateButtonActiveState(this.elements.toggleConsoleBtn, false);
-        this.elements.previewPaneContainer.style.height = `${this.elements.rightPane.offsetHeight}px`;
+        this.elements.previewPaneContainer.style.height = "100%";
 
         this.updateButtonActiveState(this.elements.toggleCodeEditorBtn, true);
     }
@@ -165,6 +196,7 @@ export class UIManager {
     }
 
     toggleConsole() {
+        this._endConsoleResize();
         const el = this.elements;
         if (!el.consoleContainer || !el.consoleUIElements || !el.rightPane || !el.previewPaneContainer || !el.resizeHandleConsole) return;
 
@@ -177,18 +209,19 @@ export class UIManager {
         const isConsoleVisibleAfterToggle = !consoleIsCurrentlyVisible;
         this.updateButtonActiveState(el.toggleConsoleBtn, isConsoleVisibleAfterToggle);
 
-        const rightPaneHeight = el.rightPane.offsetHeight;
         const resizeHandleConsoleHeight = el.resizeHandleConsole.offsetHeight;
 
         if (isConsoleVisibleAfterToggle) {
-            el.previewPaneContainer.style.height = `${(rightPaneHeight - resizeHandleConsoleHeight) * 0.66}px`;
-            el.consoleContainer.style.height = `${(rightPaneHeight - resizeHandleConsoleHeight) * 0.34}px`;
+            el.resizeHandleConsole.setAttribute("aria-valuenow", "66");
+            el.previewPaneContainer.style.height = `calc(66% - ${resizeHandleConsoleHeight * 0.66}px)`;
+            el.consoleContainer.style.height = `calc(34% - ${resizeHandleConsoleHeight * 0.34}px)`;
         } else {
-            el.previewPaneContainer.style.height = `${rightPaneHeight}px`;
+            el.previewPaneContainer.style.height = "100%";
         }
     }
 
     toggleCodeEditor() {
+        this._endPaneResize();
         const el = this.elements;
         if (!el.codeEditorUIElements) return;
 
@@ -210,6 +243,7 @@ export class UIManager {
             this.elements.resizeHandle.addEventListener("pointermove", this._onPaneResizePointerMove);
             this.elements.resizeHandle.addEventListener("pointerup", this._onPaneResizePointerUp);
             this.elements.resizeHandle.addEventListener("pointercancel", this._onPaneResizePointerCancel);
+            this.elements.resizeHandle.addEventListener("lostpointercapture", this._onPaneResizePointerCancel);
             this.elements.resizeHandle.addEventListener("keydown", this._onPaneResizeKeyDown);
             this.elements.resizeHandle.addEventListener("dblclick", this._onPaneResizeDoubleClick);
         }
@@ -218,6 +252,7 @@ export class UIManager {
             this.elements.resizeHandleConsole.addEventListener("pointermove", this._onConsoleResizePointerMove);
             this.elements.resizeHandleConsole.addEventListener("pointerup", this._onConsoleResizePointerUp);
             this.elements.resizeHandleConsole.addEventListener("pointercancel", this._onConsoleResizePointerCancel);
+            this.elements.resizeHandleConsole.addEventListener("lostpointercapture", this._onConsoleResizePointerCancel);
             this.elements.resizeHandleConsole.addEventListener("keydown", this._onConsoleResizeKeyDown);
         }
     }
@@ -227,118 +262,147 @@ export class UIManager {
     // are needed and cancellation is handled explicitly) ---
     private _onPaneResizePointerDown = (e: PointerEvent) => {
         if (!this.elements.editorPane || !this.elements.previewFrameCover) return;
-        if (e.button !== 0) return;
+        if (e.button !== 0 || this.isResizingPanes || this.isResizingConsole) return;
 
+        this._claimResize();
         e.preventDefault();
         this.isResizingPanes = true;
-        this._initialMouseX = e.clientX;
-        this._initialEditorWidth = this.elements.editorPane.offsetWidth;
+        this.panePointerId = e.pointerId;
+        this.previousCursor = document.body.style.cursor;
+        this.previousUserSelect = document.body.style.userSelect;
+        this._initialPointerPosition = this.isVertical ? e.clientY : e.clientX;
+        this._initialEditorSize = this.isVertical ? this.elements.editorPane.offsetHeight : this.elements.editorPane.offsetWidth;
         this.elements.previewFrameCover.classList.remove("swo-hidden");
-        document.body.style.cursor = "col-resize";
+        document.body.style.cursor = this.isVertical ? "row-resize" : "col-resize";
         document.body.style.userSelect = "none";
-        try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch (err) { /* capture unavailable */ }
+        try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { this._endPaneResize(); }
     };
 
     private _onPaneResizePointerMove = (e: PointerEvent) => {
-        if (!this.isResizingPanes) return;
-        this._applyPaneWidth(this._initialEditorWidth + (e.clientX - this._initialMouseX));
+        if (!this.isResizingPanes || e.pointerId !== this.panePointerId) return;
+        const pointerPosition = this.isVertical ? e.clientY : e.clientX;
+        const direction = this.isReversed ? -1 : 1;
+        this._applyPaneSize(this._initialEditorSize + (pointerPosition - this._initialPointerPosition) * direction);
     };
 
-    private _onPaneResizePointerUp = () => {
+    private _onPaneResizePointerUp = (e: PointerEvent) => {
+        if (e.pointerId !== this.panePointerId) return;
         this._endPaneResize();
     };
 
-    private _onPaneResizePointerCancel = () => {
+    private _onPaneResizePointerCancel = (e: PointerEvent) => {
+        if (e.pointerId !== this.panePointerId) return;
         this._endPaneResize();
     };
 
     private _endPaneResize() {
         if (!this.isResizingPanes) return;
         this.isResizingPanes = false;
+        const pointerId = this.panePointerId;
+        this.panePointerId = null;
+        if (pointerId !== null && this.elements.resizeHandle?.hasPointerCapture(pointerId)) {
+            this.elements.resizeHandle.releasePointerCapture(pointerId);
+        }
         if (this.elements.previewFrameCover) this.elements.previewFrameCover.classList.add("swo-hidden");
-        document.body.style.cursor = "";
-        document.body.style.userSelect = "";
+        document.body.style.cursor = this.previousCursor;
+        document.body.style.userSelect = this.previousUserSelect;
+        if (UIManager.activeResizeManager === this) UIManager.activeResizeManager = null;
     }
 
-    private _applyPaneWidth(newEditorWidth: number) {
+    private _applyPaneSize(newEditorSize: number) {
         if (!this.elements.editorPane || !this.elements.resizeHandle || !this.elements.editorPane.parentElement) return;
-        const totalWidth = this.elements.editorPane.parentElement.offsetWidth;
-        const handleWidth = this.elements.resizeHandle.offsetWidth;
-        const minPixelWidth = Math.max(100, totalWidth * 0.15);
+        const parent = this.elements.editorPane.parentElement;
+        const totalSize = this.isVertical ? parent.offsetHeight : parent.offsetWidth;
+        const handleSize = this.isVertical ? this.elements.resizeHandle.offsetHeight : this.elements.resizeHandle.offsetWidth;
+        if (totalSize <= handleSize) return;
+        const minPixelSize = Math.min(Math.max(100, totalSize * 0.15), (totalSize - handleSize) / 2);
 
-        newEditorWidth = Math.max(minPixelWidth, Math.min(newEditorWidth, totalWidth - minPixelWidth - handleWidth));
-        this.elements.editorPane.style.width = `${newEditorWidth}px`;
+        newEditorSize = Math.max(minPixelSize, Math.min(newEditorSize, totalSize - minPixelSize - handleSize));
+        this.elements.editorPane.style[this.isVertical ? "height" : "width"] = `${newEditorSize / totalSize * 100}%`;
+        this.elements.resizeHandle.setAttribute("aria-valuenow", String(Math.round(newEditorSize / totalSize * 100)));
     }
 
     private _onPaneResizeKeyDown = (e: KeyboardEvent) => {
         if (!this.elements.editorPane) return;
         const step = e.shiftKey ? 64 : 16;
-        let handled = true;
-        switch (e.key) {
-            case "ArrowLeft":
-                this._applyPaneWidth(this.elements.editorPane.offsetWidth - step);
-                break;
-            case "ArrowRight":
-                this._applyPaneWidth(this.elements.editorPane.offsetWidth + step);
-                break;
-            default:
-                handled = false;
+        const backwardKey = this.isVertical ? "ArrowUp" : "ArrowLeft";
+        const forwardKey = this.isVertical ? "ArrowDown" : "ArrowRight";
+        const decreaseKey = this.isReversed ? forwardKey : backwardKey;
+        const increaseKey = this.isReversed ? backwardKey : forwardKey;
+        if (e.key === decreaseKey || e.key === increaseKey) {
+            const currentSize = this.isVertical ? this.elements.editorPane.offsetHeight : this.elements.editorPane.offsetWidth;
+            this._applyPaneSize(currentSize + (e.key === decreaseKey ? -step : step));
+            e.preventDefault();
         }
-        if (handled) e.preventDefault();
     };
 
     private _onPaneResizeDoubleClick = () => {
         if (!this.elements.editorPane) return;
-        this.elements.editorPane.style.width = "calc(50% - 0.25rem)";
+        this.elements.editorPane.style[this.isVertical ? "height" : "width"] = "calc(50% - 0.25rem)";
+        this.elements.resizeHandle?.setAttribute("aria-valuenow", "50");
     };
 
     // --- Console Resizing Logic ---
     private _onConsoleResizePointerDown = (e: PointerEvent) => {
         if (!this.elements.previewPaneContainer || !this.elements.previewFrameCover) return;
-        if (e.button !== 0) return;
+        if (e.button !== 0 || this.isResizingPanes || this.isResizingConsole) return;
 
+        this._claimResize();
         e.preventDefault();
         this.isResizingConsole = true;
+        this.consolePointerId = e.pointerId;
+        this.previousCursor = document.body.style.cursor;
+        this.previousUserSelect = document.body.style.userSelect;
         this._initialMouseYConsole = e.clientY;
         this._initialPreviewHeight = this.elements.previewPaneContainer.offsetHeight;
         this.elements.previewFrameCover.classList.remove("swo-hidden");
         document.body.style.cursor = "row-resize";
         document.body.style.userSelect = "none";
-        try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch (err) { /* capture unavailable */ }
+        try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { this._endConsoleResize(); }
     };
 
     private _onConsoleResizePointerMove = (e: PointerEvent) => {
-        if (!this.isResizingConsole) return;
+        if (!this.isResizingConsole || e.pointerId !== this.consolePointerId) return;
         this._applyPreviewHeight(this._initialPreviewHeight + (e.clientY - this._initialMouseYConsole));
     };
 
-    private _onConsoleResizePointerUp = () => {
+    private _onConsoleResizePointerUp = (e: PointerEvent) => {
+        if (e.pointerId !== this.consolePointerId) return;
         this._endConsoleResize();
     };
 
-    private _onConsoleResizePointerCancel = () => {
+    private _onConsoleResizePointerCancel = (e: PointerEvent) => {
+        if (e.pointerId !== this.consolePointerId) return;
         this._endConsoleResize();
     };
 
     private _endConsoleResize() {
         if (!this.isResizingConsole) return;
         this.isResizingConsole = false;
+        const pointerId = this.consolePointerId;
+        this.consolePointerId = null;
+        if (pointerId !== null && this.elements.resizeHandleConsole?.hasPointerCapture(pointerId)) {
+            this.elements.resizeHandleConsole.releasePointerCapture(pointerId);
+        }
         if (this.elements.previewFrameCover) this.elements.previewFrameCover.classList.add("swo-hidden");
-        document.body.style.cursor = "";
-        document.body.style.userSelect = "";
+        document.body.style.cursor = this.previousCursor;
+        document.body.style.userSelect = this.previousUserSelect;
+        if (UIManager.activeResizeManager === this) UIManager.activeResizeManager = null;
     }
 
     private _applyPreviewHeight(newPreviewHeight: number) {
         if (!this.elements.rightPane || !this.elements.resizeHandleConsole || !this.elements.previewPaneContainer || !this.elements.consoleContainer) return;
         const totalHeight = this.elements.rightPane.offsetHeight;
         const handleHeight = this.elements.resizeHandleConsole.offsetHeight;
-        const minPaneHeight = Math.max(50, totalHeight * 0.1);
+        const availableHeight = totalHeight - handleHeight;
+        if (availableHeight <= 0) return;
+        const minPaneHeight = Math.min(Math.max(50, totalHeight * 0.1), availableHeight / 2);
 
         newPreviewHeight = Math.max(minPaneHeight, Math.min(newPreviewHeight, totalHeight - minPaneHeight - handleHeight));
-        const newConsoleHeight = totalHeight - newPreviewHeight - handleHeight;
-
-        this.elements.previewPaneContainer.style.height = `${newPreviewHeight}px`;
-        this.elements.consoleContainer.style.height = `${newConsoleHeight}px`;
+        const previewRatio = newPreviewHeight / availableHeight;
+        this.elements.resizeHandleConsole.setAttribute("aria-valuenow", String(Math.round(previewRatio * 100)));
+        this.elements.previewPaneContainer.style.height = `calc(${previewRatio * 100}% - ${handleHeight * previewRatio}px)`;
+        this.elements.consoleContainer.style.height = `calc(${(1 - previewRatio) * 100}% - ${handleHeight * (1 - previewRatio)}px)`;
     }
 
     private _onConsoleResizeKeyDown = (e: KeyboardEvent) => {
@@ -358,11 +422,21 @@ export class UIManager {
         if (handled) e.preventDefault();
     };
 
+    private _claimResize() {
+        const previous = UIManager.activeResizeManager;
+        if (previous && previous !== this) {
+            previous._endPaneResize();
+            previous._endConsoleResize();
+        }
+        UIManager.activeResizeManager = this;
+    }
+
     // Teardown (F11): cancel any active drag and restore host interaction
     // state immediately, even if the editor is destroyed mid-resize.
     destroy() {
         this._endPaneResize();
         this._endConsoleResize();
+        this.elements = {};
         // Element-level listeners are discarded with the UI DOM; the resize
         // implementation no longer attaches document-level listeners.
     }

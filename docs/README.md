@@ -1,6 +1,6 @@
 # SenangWebs One (SWO)
 
-> A lightweight, modern code editor component, designed for seamless integration and a premium visual experience.
+> An embeddable code editor with live preview and an integrated console.
 
 ![SenangWebs One Preview](https://raw.githubusercontent.com/a-hakim/senangwebs-one/master/swo_preview.png)
 
@@ -9,8 +9,8 @@
 **SenangWebs One** is a specialized code editor library. It is built on top of [CodeMirror 6](https://codemirror.net/) but pre-configured with a "VS Code-like" dark theme, essential features like autocomplete and syntax highlighting, and a built-in live preview system.
 
 It is designed to be:
-- **Lightweight**: Far smaller bundle size.
-- **Modern**: Uses the latest CodeMirror 6 architecture.
+- **Self-contained**: Bundles CodeMirror, formatting, icons, and preview support.
+- **Modern**: Uses CodeMirror 6 architecture.
 - **Drop-in Ready**: Easy initialization on any DOM element.
 
 ## Quick Start
@@ -26,11 +26,11 @@ npm install senangwebs-one
 **Vanilla JS:**
 
 ```html
-<link rel="stylesheet" href="https://unpkg.com/senangwebs-one@latest/dist/swo.min.css" />
+<link rel="stylesheet" href="https://unpkg.com/senangwebs-one@2.1.0/dist/swo.min.css" />
 
-<div id="editor"></div>
+<div id="editor" style="height: 600px;"></div>
 
-<script src="https://unpkg.com/senangwebs-one@latest/dist/swo.min.js"></script>
+<script src="https://unpkg.com/senangwebs-one@2.1.0/dist/swo.min.js"></script>
 <script>
     new SWO("#editor", {
         code: "<h1>Hello World</h1>"
@@ -43,11 +43,11 @@ npm install senangwebs-one
 Add the `data-swo` attribute to any element:
 
 ```html
-<link rel="stylesheet" href="https://unpkg.com/senangwebs-one@latest/dist/swo.min.css" />
+<link rel="stylesheet" href="https://unpkg.com/senangwebs-one@2.1.0/dist/swo.min.css" />
 
-<div data-swo data-swo-code="<h1>Auto Init</h1>"></div>
+<div data-swo data-swo-code="<h1>Auto Init</h1>" style="height: 600px;"></div>
 
-<script src="https://unpkg.com/senangwebs-one@latest/dist/swo.min.js"></script>
+<script src="https://unpkg.com/senangwebs-one@2.1.0/dist/swo.min.js"></script>
 ```
 
 ## Features

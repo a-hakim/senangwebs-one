@@ -8,8 +8,13 @@ export type { SWOOptions } from "./swo";
 function initializeSWO() {
   document.querySelectorAll("[data-swo]").forEach((el) => {
     const htmlEl = el as HTMLElement;
+    if (!htmlEl.isConnected) return;
     if (!htmlEl.swoInstance) {
-      htmlEl.swoInstance = new SWO(htmlEl, {});
+      try {
+        htmlEl.swoInstance = new SWO(htmlEl, {});
+      } catch (error) {
+        console.error("SWO: Unable to initialize target:", htmlEl, error);
+      }
     }
   });
 }
@@ -21,7 +26,7 @@ if (typeof window !== "undefined") {
   ) {
     initializeSWO();
   } else {
-    document.addEventListener("DOMContentLoaded", initializeSWO);
+    document.addEventListener("DOMContentLoaded", initializeSWO, { once: true });
   }
 }
 

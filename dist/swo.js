@@ -9140,12 +9140,16 @@ __webpack_require__.d(__webpack_exports__, {
 var senangstart_icon_min = __webpack_require__(720);
 ;// ./src/ts/modules/UIManager.ts
 class UIManager {
-    constructor(targetElement) {
+    constructor(targetElement, options = {}) {
         this.elements = {};
         this.isResizingPanes = false;
         this.isResizingConsole = false;
-        this._initialMouseX = 0;
-        this._initialEditorWidth = 0;
+        this._initialPointerPosition = 0;
+        this._initialEditorSize = 0;
+        this.panePointerId = null;
+        this.consolePointerId = null;
+        this.previousCursor = "";
+        this.previousUserSelect = "";
         this._initialMouseYConsole = 0;
         this._initialPreviewHeight = 0;
         // --- Pane Resizing Logic (Pointer Events: mouse, touch, and pen; capture
@@ -9154,62 +9158,75 @@ class UIManager {
         this._onPaneResizePointerDown = (e) => {
             if (!this.elements.editorPane || !this.elements.previewFrameCover)
                 return;
-            if (e.button !== 0)
+            if (e.button !== 0 || this.isResizingPanes || this.isResizingConsole)
                 return;
+            this._claimResize();
             e.preventDefault();
             this.isResizingPanes = true;
-            this._initialMouseX = e.clientX;
-            this._initialEditorWidth = this.elements.editorPane.offsetWidth;
+            this.panePointerId = e.pointerId;
+            this.previousCursor = document.body.style.cursor;
+            this.previousUserSelect = document.body.style.userSelect;
+            this._initialPointerPosition = this.isVertical ? e.clientY : e.clientX;
+            this._initialEditorSize = this.isVertical ? this.elements.editorPane.offsetHeight : this.elements.editorPane.offsetWidth;
             this.elements.previewFrameCover.classList.remove("swo-hidden");
-            document.body.style.cursor = "col-resize";
+            document.body.style.cursor = this.isVertical ? "row-resize" : "col-resize";
             document.body.style.userSelect = "none";
             try {
                 e.currentTarget.setPointerCapture(e.pointerId);
             }
-            catch (err) { /* capture unavailable */ }
+            catch {
+                this._endPaneResize();
+            }
         };
         this._onPaneResizePointerMove = (e) => {
-            if (!this.isResizingPanes)
+            if (!this.isResizingPanes || e.pointerId !== this.panePointerId)
                 return;
-            this._applyPaneWidth(this._initialEditorWidth + (e.clientX - this._initialMouseX));
+            const pointerPosition = this.isVertical ? e.clientY : e.clientX;
+            const direction = this.isReversed ? -1 : 1;
+            this._applyPaneSize(this._initialEditorSize + (pointerPosition - this._initialPointerPosition) * direction);
         };
-        this._onPaneResizePointerUp = () => {
+        this._onPaneResizePointerUp = (e) => {
+            if (e.pointerId !== this.panePointerId)
+                return;
             this._endPaneResize();
         };
-        this._onPaneResizePointerCancel = () => {
+        this._onPaneResizePointerCancel = (e) => {
+            if (e.pointerId !== this.panePointerId)
+                return;
             this._endPaneResize();
         };
         this._onPaneResizeKeyDown = (e) => {
             if (!this.elements.editorPane)
                 return;
             const step = e.shiftKey ? 64 : 16;
-            let handled = true;
-            switch (e.key) {
-                case "ArrowLeft":
-                    this._applyPaneWidth(this.elements.editorPane.offsetWidth - step);
-                    break;
-                case "ArrowRight":
-                    this._applyPaneWidth(this.elements.editorPane.offsetWidth + step);
-                    break;
-                default:
-                    handled = false;
-            }
-            if (handled)
+            const backwardKey = this.isVertical ? "ArrowUp" : "ArrowLeft";
+            const forwardKey = this.isVertical ? "ArrowDown" : "ArrowRight";
+            const decreaseKey = this.isReversed ? forwardKey : backwardKey;
+            const increaseKey = this.isReversed ? backwardKey : forwardKey;
+            if (e.key === decreaseKey || e.key === increaseKey) {
+                const currentSize = this.isVertical ? this.elements.editorPane.offsetHeight : this.elements.editorPane.offsetWidth;
+                this._applyPaneSize(currentSize + (e.key === decreaseKey ? -step : step));
                 e.preventDefault();
+            }
         };
         this._onPaneResizeDoubleClick = () => {
             if (!this.elements.editorPane)
                 return;
-            this.elements.editorPane.style.width = "calc(50% - 0.25rem)";
+            this.elements.editorPane.style[this.isVertical ? "height" : "width"] = "calc(50% - 0.25rem)";
+            this.elements.resizeHandle?.setAttribute("aria-valuenow", "50");
         };
         // --- Console Resizing Logic ---
         this._onConsoleResizePointerDown = (e) => {
             if (!this.elements.previewPaneContainer || !this.elements.previewFrameCover)
                 return;
-            if (e.button !== 0)
+            if (e.button !== 0 || this.isResizingPanes || this.isResizingConsole)
                 return;
+            this._claimResize();
             e.preventDefault();
             this.isResizingConsole = true;
+            this.consolePointerId = e.pointerId;
+            this.previousCursor = document.body.style.cursor;
+            this.previousUserSelect = document.body.style.userSelect;
             this._initialMouseYConsole = e.clientY;
             this._initialPreviewHeight = this.elements.previewPaneContainer.offsetHeight;
             this.elements.previewFrameCover.classList.remove("swo-hidden");
@@ -9218,17 +9235,23 @@ class UIManager {
             try {
                 e.currentTarget.setPointerCapture(e.pointerId);
             }
-            catch (err) { /* capture unavailable */ }
+            catch {
+                this._endConsoleResize();
+            }
         };
         this._onConsoleResizePointerMove = (e) => {
-            if (!this.isResizingConsole)
+            if (!this.isResizingConsole || e.pointerId !== this.consolePointerId)
                 return;
             this._applyPreviewHeight(this._initialPreviewHeight + (e.clientY - this._initialMouseYConsole));
         };
-        this._onConsoleResizePointerUp = () => {
+        this._onConsoleResizePointerUp = (e) => {
+            if (e.pointerId !== this.consolePointerId)
+                return;
             this._endConsoleResize();
         };
-        this._onConsoleResizePointerCancel = () => {
+        this._onConsoleResizePointerCancel = (e) => {
+            if (e.pointerId !== this.consolePointerId)
+                return;
             this._endConsoleResize();
         };
         this._onConsoleResizeKeyDown = (e) => {
@@ -9250,10 +9273,14 @@ class UIManager {
                 e.preventDefault();
         };
         this.targetElement = targetElement;
+        this.isVertical = options.layout === "vertical";
+        this.isReversed = options.layoutDirection === "reverse";
+        this.headless = options.headless === true;
+        this.primaryColor = options.primaryColor;
     }
     createUI() {
         this.targetElement.innerHTML = `
-            <div class="swo-main-wrapper">
+            <div class="swo-main-wrapper${this.isVertical ? " swo-layout-vertical" : ""}${this.isReversed ? " swo-layout-reverse" : ""}${this.headless ? " swo-headless" : ""}">
                 <section class="swo-panel-editor-preview">
                     <div class="swo-editor-pane">
                         <div class="swo-editor-wrapper">
@@ -9262,7 +9289,7 @@ class UIManager {
                         <button type="button" class="swo-code-prettier-btn" aria-label="Format code"><ss-icon icon="sparkles" thickness="2.2"></ss-icon> Format</button>
                     </div>
 
-                    <div class="swo-resize-handle" role="separator" aria-orientation="vertical" aria-label="Resize editor and preview panes" tabindex="0"></div>
+                    <div class="swo-resize-handle" role="separator" aria-orientation="vertical" aria-label="Resize editor and preview panes" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" tabindex="0"></div>
 
                     <div class="swo-right-pane">
                         <div class="swo-preview-pane-container">
@@ -9271,7 +9298,7 @@ class UIManager {
                             </div>
                         </div>
 
-                        <div class="swo-resize-handle-console" role="separator" aria-orientation="horizontal" aria-label="Resize preview and console panes" tabindex="0"></div>
+                        <div class="swo-resize-handle-console" role="separator" aria-orientation="horizontal" aria-label="Resize preview and console panes" aria-valuemin="0" aria-valuemax="100" aria-valuenow="66" tabindex="0"></div>
 
                         <div class="swo-console-container">
                             <div class="swo-console-header">
@@ -9315,7 +9342,23 @@ class UIManager {
                 </section>
             </div>
         `;
+        if (typeof this.primaryColor === "string" && CSS.supports("color", this.primaryColor)) {
+            const wrapper = this.targetElement.querySelector(".swo-main-wrapper");
+            wrapper?.style.setProperty("--swo-primary-color", this.primaryColor);
+        }
+        if (this.headless) {
+            this.targetElement.querySelectorAll(".swo-panel-control, .swo-code-prettier-btn, .swo-console-header").forEach(element => element.remove());
+        }
         this.cacheElements();
+        if (this.isReversed) {
+            const el = this.elements;
+            const panel = el.editorPane?.parentElement;
+            if (panel && el.editorPane && el.rightPane && el.resizeHandle) {
+                panel.insertBefore(el.rightPane, el.editorPane);
+                panel.insertBefore(el.resizeHandle, el.editorPane);
+            }
+        }
+        this.elements.resizeHandle?.setAttribute("aria-orientation", this.isVertical ? "horizontal" : "vertical");
         this.initResizeListeners();
     }
     cacheElements() {
@@ -9346,11 +9389,11 @@ class UIManager {
     initialLayout() {
         if (!this.elements.editorPane || !this.elements.consoleUIElements || !this.elements.previewPaneContainer || !this.elements.rightPane)
             return;
-        this.elements.editorPane.style.width = "calc(50% - 0.25rem)";
+        this._onPaneResizeDoubleClick();
         // Hide console initially
         this.elements.consoleUIElements.forEach((element) => element.classList.add("swo-hidden"));
         this.updateButtonActiveState(this.elements.toggleConsoleBtn, false);
-        this.elements.previewPaneContainer.style.height = `${this.elements.rightPane.offsetHeight}px`;
+        this.elements.previewPaneContainer.style.height = "100%";
         this.updateButtonActiveState(this.elements.toggleCodeEditorBtn, true);
     }
     updateButtonActiveState(button, isActive) {
@@ -9365,6 +9408,7 @@ class UIManager {
         button.setAttribute("aria-pressed", String(isActive));
     }
     toggleConsole() {
+        this._endConsoleResize();
         const el = this.elements;
         if (!el.consoleContainer || !el.consoleUIElements || !el.rightPane || !el.previewPaneContainer || !el.resizeHandleConsole)
             return;
@@ -9374,17 +9418,18 @@ class UIManager {
         });
         const isConsoleVisibleAfterToggle = !consoleIsCurrentlyVisible;
         this.updateButtonActiveState(el.toggleConsoleBtn, isConsoleVisibleAfterToggle);
-        const rightPaneHeight = el.rightPane.offsetHeight;
         const resizeHandleConsoleHeight = el.resizeHandleConsole.offsetHeight;
         if (isConsoleVisibleAfterToggle) {
-            el.previewPaneContainer.style.height = `${(rightPaneHeight - resizeHandleConsoleHeight) * 0.66}px`;
-            el.consoleContainer.style.height = `${(rightPaneHeight - resizeHandleConsoleHeight) * 0.34}px`;
+            el.resizeHandleConsole.setAttribute("aria-valuenow", "66");
+            el.previewPaneContainer.style.height = `calc(66% - ${resizeHandleConsoleHeight * 0.66}px)`;
+            el.consoleContainer.style.height = `calc(34% - ${resizeHandleConsoleHeight * 0.34}px)`;
         }
         else {
-            el.previewPaneContainer.style.height = `${rightPaneHeight}px`;
+            el.previewPaneContainer.style.height = "100%";
         }
     }
     toggleCodeEditor() {
+        this._endPaneResize();
         const el = this.elements;
         if (!el.codeEditorUIElements)
             return;
@@ -9404,6 +9449,7 @@ class UIManager {
             this.elements.resizeHandle.addEventListener("pointermove", this._onPaneResizePointerMove);
             this.elements.resizeHandle.addEventListener("pointerup", this._onPaneResizePointerUp);
             this.elements.resizeHandle.addEventListener("pointercancel", this._onPaneResizePointerCancel);
+            this.elements.resizeHandle.addEventListener("lostpointercapture", this._onPaneResizePointerCancel);
             this.elements.resizeHandle.addEventListener("keydown", this._onPaneResizeKeyDown);
             this.elements.resizeHandle.addEventListener("dblclick", this._onPaneResizeDoubleClick);
         }
@@ -9412,6 +9458,7 @@ class UIManager {
             this.elements.resizeHandleConsole.addEventListener("pointermove", this._onConsoleResizePointerMove);
             this.elements.resizeHandleConsole.addEventListener("pointerup", this._onConsoleResizePointerUp);
             this.elements.resizeHandleConsole.addEventListener("pointercancel", this._onConsoleResizePointerCancel);
+            this.elements.resizeHandleConsole.addEventListener("lostpointercapture", this._onConsoleResizePointerCancel);
             this.elements.resizeHandleConsole.addEventListener("keydown", this._onConsoleResizeKeyDown);
         }
     }
@@ -9419,49 +9466,81 @@ class UIManager {
         if (!this.isResizingPanes)
             return;
         this.isResizingPanes = false;
+        const pointerId = this.panePointerId;
+        this.panePointerId = null;
+        if (pointerId !== null && this.elements.resizeHandle?.hasPointerCapture(pointerId)) {
+            this.elements.resizeHandle.releasePointerCapture(pointerId);
+        }
         if (this.elements.previewFrameCover)
             this.elements.previewFrameCover.classList.add("swo-hidden");
-        document.body.style.cursor = "";
-        document.body.style.userSelect = "";
+        document.body.style.cursor = this.previousCursor;
+        document.body.style.userSelect = this.previousUserSelect;
+        if (UIManager.activeResizeManager === this)
+            UIManager.activeResizeManager = null;
     }
-    _applyPaneWidth(newEditorWidth) {
+    _applyPaneSize(newEditorSize) {
         if (!this.elements.editorPane || !this.elements.resizeHandle || !this.elements.editorPane.parentElement)
             return;
-        const totalWidth = this.elements.editorPane.parentElement.offsetWidth;
-        const handleWidth = this.elements.resizeHandle.offsetWidth;
-        const minPixelWidth = Math.max(100, totalWidth * 0.15);
-        newEditorWidth = Math.max(minPixelWidth, Math.min(newEditorWidth, totalWidth - minPixelWidth - handleWidth));
-        this.elements.editorPane.style.width = `${newEditorWidth}px`;
+        const parent = this.elements.editorPane.parentElement;
+        const totalSize = this.isVertical ? parent.offsetHeight : parent.offsetWidth;
+        const handleSize = this.isVertical ? this.elements.resizeHandle.offsetHeight : this.elements.resizeHandle.offsetWidth;
+        if (totalSize <= handleSize)
+            return;
+        const minPixelSize = Math.min(Math.max(100, totalSize * 0.15), (totalSize - handleSize) / 2);
+        newEditorSize = Math.max(minPixelSize, Math.min(newEditorSize, totalSize - minPixelSize - handleSize));
+        this.elements.editorPane.style[this.isVertical ? "height" : "width"] = `${newEditorSize / totalSize * 100}%`;
+        this.elements.resizeHandle.setAttribute("aria-valuenow", String(Math.round(newEditorSize / totalSize * 100)));
     }
     _endConsoleResize() {
         if (!this.isResizingConsole)
             return;
         this.isResizingConsole = false;
+        const pointerId = this.consolePointerId;
+        this.consolePointerId = null;
+        if (pointerId !== null && this.elements.resizeHandleConsole?.hasPointerCapture(pointerId)) {
+            this.elements.resizeHandleConsole.releasePointerCapture(pointerId);
+        }
         if (this.elements.previewFrameCover)
             this.elements.previewFrameCover.classList.add("swo-hidden");
-        document.body.style.cursor = "";
-        document.body.style.userSelect = "";
+        document.body.style.cursor = this.previousCursor;
+        document.body.style.userSelect = this.previousUserSelect;
+        if (UIManager.activeResizeManager === this)
+            UIManager.activeResizeManager = null;
     }
     _applyPreviewHeight(newPreviewHeight) {
         if (!this.elements.rightPane || !this.elements.resizeHandleConsole || !this.elements.previewPaneContainer || !this.elements.consoleContainer)
             return;
         const totalHeight = this.elements.rightPane.offsetHeight;
         const handleHeight = this.elements.resizeHandleConsole.offsetHeight;
-        const minPaneHeight = Math.max(50, totalHeight * 0.1);
+        const availableHeight = totalHeight - handleHeight;
+        if (availableHeight <= 0)
+            return;
+        const minPaneHeight = Math.min(Math.max(50, totalHeight * 0.1), availableHeight / 2);
         newPreviewHeight = Math.max(minPaneHeight, Math.min(newPreviewHeight, totalHeight - minPaneHeight - handleHeight));
-        const newConsoleHeight = totalHeight - newPreviewHeight - handleHeight;
-        this.elements.previewPaneContainer.style.height = `${newPreviewHeight}px`;
-        this.elements.consoleContainer.style.height = `${newConsoleHeight}px`;
+        const previewRatio = newPreviewHeight / availableHeight;
+        this.elements.resizeHandleConsole.setAttribute("aria-valuenow", String(Math.round(previewRatio * 100)));
+        this.elements.previewPaneContainer.style.height = `calc(${previewRatio * 100}% - ${handleHeight * previewRatio}px)`;
+        this.elements.consoleContainer.style.height = `calc(${(1 - previewRatio) * 100}% - ${handleHeight * (1 - previewRatio)}px)`;
+    }
+    _claimResize() {
+        const previous = UIManager.activeResizeManager;
+        if (previous && previous !== this) {
+            previous._endPaneResize();
+            previous._endConsoleResize();
+        }
+        UIManager.activeResizeManager = this;
     }
     // Teardown (F11): cancel any active drag and restore host interaction
     // state immediately, even if the editor is destroyed mid-resize.
     destroy() {
         this._endPaneResize();
         this._endConsoleResize();
+        this.elements = {};
         // Element-level listeners are discarded with the UI DOM; the resize
         // implementation no longer attaches document-level listeners.
     }
 }
+UIManager.activeResizeManager = null;
 
 // EXTERNAL MODULE: ./node_modules/js-beautify/js/index.js
 var js = __webpack_require__(418);
@@ -41203,454 +41282,6 @@ const dist_autoCloseTags = /*@__PURE__*/EditorView.inputHandler.of((view, from, 
 
 
 
-;// ./node_modules/@lezer/xml/dist/index.js
-
-
-
-// This file was generated by lezer-generator. You probably shouldn't edit it.
-const dist_StartTag = 1,
-  dist_StartCloseTag = 2,
-  MissingCloseTag = 3,
-  mismatchedStartCloseTag = 4,
-  incompleteStartCloseTag = 5,
-  dist_commentContent$1 = 36,
-  piContent$1 = 37,
-  cdataContent$1 = 38,
-  dist_Element = 11,
-  dist_OpenTag = 13;
-
-/* Hand-written tokenizer for XML tag matching. */
-
-function dist_nameChar(ch) {
-  return ch == 45 || ch == 46 || ch == 58 || ch >= 65 && ch <= 90 || ch == 95 || ch >= 97 && ch <= 122 || ch >= 161
-}
-
-function isSpace(ch) {
-  return ch == 9 || ch == 10 || ch == 13 || ch == 32
-}
-
-let dist_cachedName = null, dist_cachedInput = null, dist_cachedPos = 0;
-function dist_tagNameAfter(input, offset) {
-  let pos = input.pos + offset;
-  if (dist_cachedInput == input && dist_cachedPos == pos) return dist_cachedName
-  while (isSpace(input.peek(offset))) offset++;
-  let name = "";
-  for (;;) {
-    let next = input.peek(offset);
-    if (!dist_nameChar(next)) break
-    name += String.fromCharCode(next);
-    offset++;
-  }
-  dist_cachedInput = input; dist_cachedPos = pos;
-  return dist_cachedName = name || null
-}
-
-function dist_ElementContext(name, parent) {
-  this.name = name;
-  this.parent = parent;
-}
-
-const dist_elementContext = new ContextTracker({
-  start: null,
-  shift(context, term, stack, input) {
-    return term == dist_StartTag ? new dist_ElementContext(dist_tagNameAfter(input, 1) || "", context) : context
-  },
-  reduce(context, term) {
-    return term == dist_Element && context ? context.parent : context
-  },
-  reuse(context, node, _stack, input) {
-    let type = node.type.id;
-    return type == dist_StartTag || type == dist_OpenTag
-      ? new dist_ElementContext(dist_tagNameAfter(input, 1) || "", context) : context
-  },
-  strict: false
-});
-
-const startTag = new ExternalTokenizer((input, stack) => {
-  if (input.next != 60 /* '<' */) return
-  input.advance();
-  if (input.next == 47 /* '/' */) {
-    input.advance();
-    let name = dist_tagNameAfter(input, 0);
-    if (!name) return input.acceptToken(incompleteStartCloseTag)
-    if (stack.context && name == stack.context.name) return input.acceptToken(dist_StartCloseTag)
-    for (let cx = stack.context; cx; cx = cx.parent) if (cx.name == name) return input.acceptToken(MissingCloseTag, -2)
-    input.acceptToken(mismatchedStartCloseTag);
-  } else if (input.next != 33 /* '!' */ && input.next != 63 /* '?' */) {
-    return input.acceptToken(dist_StartTag)
-  }
-}, {contextual: true});
-
-function scanTo(type, end) {
-  return new ExternalTokenizer(input => {
-    let len = 0, first = end.charCodeAt(0);
-    scan: for (;; input.advance(), len++) {
-      if (input.next < 0) break
-      if (input.next == first) {
-        for (let i = 1; i < end.length; i++)
-          if (input.peek(i) != end.charCodeAt(i)) continue scan
-        break
-      }
-    }
-    if (len) input.acceptToken(type);
-  })
-}
-
-const dist_commentContent = scanTo(dist_commentContent$1, "-->");
-const piContent = scanTo(piContent$1, "?>");
-const cdataContent = scanTo(cdataContent$1, "]]>");
-
-const xmlHighlighting = styleTags({
-  Text: tags.content,
-  "StartTag StartCloseTag EndTag SelfCloseEndTag": tags.angleBracket,
-  TagName: tags.tagName,
-  "MismatchedCloseTag/TagName": [tags.tagName, tags.invalid],
-  AttributeName: tags.attributeName,
-  AttributeValue: tags.attributeValue,
-  Is: tags.definitionOperator,
-  "EntityReference CharacterReference": tags.character,
-  Comment: tags.blockComment,
-  ProcessingInst: tags.processingInstruction,
-  DoctypeDecl: tags.documentMeta,
-  Cdata: tags.special(tags.string)
-});
-
-// This file was generated by lezer-generator. You probably shouldn't edit it.
-const xml_dist_parser = LRParser.deserialize({
-  version: 14,
-  states: ",lOQOaOOOrOxO'#CfOzOpO'#CiO!tOaO'#CgOOOP'#Cg'#CgO!{OrO'#CrO#TOtO'#CsO#]OpO'#CtOOOP'#DT'#DTOOOP'#Cv'#CvQQOaOOOOOW'#Cw'#CwO#eOxO,59QOOOP,59Q,59QOOOO'#Cx'#CxO#mOpO,59TO#uO!bO,59TOOOP'#C|'#C|O$TOaO,59RO$[OpO'#CoOOOP,59R,59ROOOQ'#C}'#C}O$dOrO,59^OOOP,59^,59^OOOS'#DO'#DOO$lOtO,59_OOOP,59_,59_O$tOpO,59`O$|OpO,59`OOOP-E6t-E6tOOOW-E6u-E6uOOOP1G.l1G.lOOOO-E6v-E6vO%UO!bO1G.oO%UO!bO1G.oO%dOpO'#CkO%lO!bO'#CyO%zO!bO1G.oOOOP1G.o1G.oOOOP1G.w1G.wOOOP-E6z-E6zOOOP1G.m1G.mO&VOpO,59ZO&_OpO,59ZOOOQ-E6{-E6{OOOP1G.x1G.xOOOS-E6|-E6|OOOP1G.y1G.yO&gOpO1G.zO&gOpO1G.zOOOP1G.z1G.zO&oO!bO7+$ZO&}O!bO7+$ZOOOP7+$Z7+$ZOOOP7+$c7+$cO'YOpO,59VO'bOpO,59VO'mO!bO,59eOOOO-E6w-E6wO'{OpO1G.uO'{OpO1G.uOOOP1G.u1G.uO(TOpO7+$fOOOP7+$f7+$fO(]O!bO<<GuOOOP<<Gu<<GuOOOP<<G}<<G}O'bOpO1G.qO'bOpO1G.qO(hO#tO'#CnO(vO&jO'#CnOOOO1G.q1G.qO)UOpO7+$aOOOP7+$a7+$aOOOP<<HQ<<HQOOOPAN=aAN=aOOOPAN=iAN=iO'bOpO7+$]OOOO7+$]7+$]OOOO'#Cz'#CzO)^O#tO,59YOOOO,59Y,59YOOOO'#C{'#C{O)lO&jO,59YOOOP<<G{<<G{OOOO<<Gw<<GwOOOO-E6x-E6xOOOO1G.t1G.tOOOO-E6y-E6y",
-  stateData: ")z~OPQOSVOTWOVWOWWOXWOiXOyPO!QTO!SUO~OvZOx]O~O^`Oz^O~OPQOQcOSVOTWOVWOWWOXWOyPO!QTO!SUO~ORdO~P!SOteO!PgO~OuhO!RjO~O^lOz^O~OvZOxoO~O^qOz^O~O[vO`sOdwOz^O~ORyO~P!SO^{Oz^O~OteO!P}O~OuhO!R!PO~O^!QOz^O~O[!SOz^O~O[!VO`sOd!WOz^O~Oa!YOz^O~Oz^O[mX`mXdmX~O[!VO`sOd!WO~O^!]Oz^O~O[!_Oz^O~O[!aOz^O~O[!cO`sOd!dOz^O~O[!cO`sOd!dO~Oa!eOz^O~Oz^O{!gO}!hO~Oz^O[ma`madma~O[!kOz^O~O[!lOz^O~O[!mO`sOd!nO~OW!qOX!qO{!sO|!qO~OW!tOX!tO}!sO!O!tO~O[!vOz^O~OW!qOX!qO{!yO|!qO~OW!tOX!tO}!yO!O!tO~O",
-  goto: "%cxPPPPPPPPPPyyP!PP!VPP!`!jP!pyyyP!v!|#S$[$k$q$w$}%TPPPP%ZXWORYbXRORYb_t`qru!T!U!bQ!i!YS!p!e!fR!w!oQdRRybXSORYbQYORmYQ[PRn[Q_QQkVjp_krz!R!T!X!Z!^!`!f!j!oQr`QzcQ!RlQ!TqQ!XsQ!ZtQ!^{Q!`!QQ!f!YQ!j!]R!o!eQu`S!UqrU![u!U!bR!b!TQ!r!gR!x!rQ!u!hR!z!uQbRRxbQfTR|fQiUR!OiSXOYTaRb",
-  nodeNames: "⚠ StartTag StartCloseTag MissingCloseTag StartCloseTag StartCloseTag Document Text EntityReference CharacterReference Cdata Element EndTag OpenTag TagName Attribute AttributeName Is AttributeValue CloseTag SelfCloseEndTag SelfClosingTag Comment ProcessingInst MismatchedCloseTag DoctypeDecl",
-  maxTerm: 50,
-  context: dist_elementContext,
-  nodeProps: [
-    ["closedBy", 1,"SelfCloseEndTag EndTag",13,"CloseTag MissingCloseTag"],
-    ["openedBy", 12,"StartTag StartCloseTag",19,"OpenTag",20,"StartTag"],
-    ["isolate", -6,13,18,19,21,22,24,""]
-  ],
-  propSources: [xmlHighlighting],
-  skippedNodes: [0],
-  repeatNodeCount: 9,
-  tokenData: "!)v~R!YOX$qXY)iYZ)iZ]$q]^)i^p$qpq)iqr$qrs*vsv$qvw+fwx/ix}$q}!O0[!O!P$q!P!Q2z!Q![$q![!]4n!]!^$q!^!_8U!_!`!#t!`!a!$l!a!b!%d!b!c$q!c!}4n!}#P$q#P#Q!'W#Q#R$q#R#S4n#S#T$q#T#o4n#o%W$q%W%o4n%o%p$q%p&a4n&a&b$q&b1p4n1p4U$q4U4d4n4d4e$q4e$IS4n$IS$I`$q$I`$Ib4n$Ib$Kh$q$Kh%#t4n%#t&/x$q&/x&Et4n&Et&FV$q&FV;'S4n;'S;:j8O;:j;=`)c<%l?&r$q?&r?Ah4n?Ah?BY$q?BY?Mn4n?MnO$qi$zXVP|W!O`Or$qrs%gsv$qwx'^x!^$q!^!_(o!_;'S$q;'S;=`)c<%lO$qa%nVVP!O`Ov%gwx&Tx!^%g!^!_&o!_;'S%g;'S;=`'W<%lO%gP&YTVPOv&Tw!^&T!_;'S&T;'S;=`&i<%lO&TP&lP;=`<%l&T`&tS!O`Ov&ox;'S&o;'S;=`'Q<%lO&o`'TP;=`<%l&oa'ZP;=`<%l%gX'eWVP|WOr'^rs&Tsv'^w!^'^!^!_'}!_;'S'^;'S;=`(i<%lO'^W(ST|WOr'}sv'}w;'S'};'S;=`(c<%lO'}W(fP;=`<%l'}X(lP;=`<%l'^h(vV|W!O`Or(ors&osv(owx'}x;'S(o;'S;=`)]<%lO(oh)`P;=`<%l(oi)fP;=`<%l$qo)t`VP|W!O`zUOX$qXY)iYZ)iZ]$q]^)i^p$qpq)iqr$qrs%gsv$qwx'^x!^$q!^!_(o!_;'S$q;'S;=`)c<%lO$qk+PV{YVP!O`Ov%gwx&Tx!^%g!^!_&o!_;'S%g;'S;=`'W<%lO%g~+iast,n![!]-r!c!}-r#R#S-r#T#o-r%W%o-r%p&a-r&b1p-r4U4d-r4e$IS-r$I`$Ib-r$Kh%#t-r&/x&Et-r&FV;'S-r;'S;:j/c?&r?Ah-r?BY?Mn-r~,qQ!Q![,w#l#m-V~,zQ!Q![,w!]!^-Q~-VOX~~-YR!Q![-c!c!i-c#T#Z-c~-fS!Q![-c!]!^-Q!c!i-c#T#Z-c~-ug}!O-r!O!P-r!Q![-r![!]-r!]!^/^!c!}-r#R#S-r#T#o-r$}%O-r%W%o-r%p&a-r&b1p-r1p4U-r4U4d-r4e$IS-r$I`$Ib-r$Je$Jg-r$Kh%#t-r&/x&Et-r&FV;'S-r;'S;:j/c?&r?Ah-r?BY?Mn-r~/cOW~~/fP;=`<%l-rk/rW}bVP|WOr'^rs&Tsv'^w!^'^!^!_'}!_;'S'^;'S;=`(i<%lO'^k0eZVP|W!O`Or$qrs%gsv$qwx'^x}$q}!O1W!O!^$q!^!_(o!_;'S$q;'S;=`)c<%lO$qk1aZVP|W!O`Or$qrs%gsv$qwx'^x!^$q!^!_(o!_!`$q!`!a2S!a;'S$q;'S;=`)c<%lO$qk2_X!PQVP|W!O`Or$qrs%gsv$qwx'^x!^$q!^!_(o!_;'S$q;'S;=`)c<%lO$qm3TZVP|W!O`Or$qrs%gsv$qwx'^x!^$q!^!_(o!_!`$q!`!a3v!a;'S$q;'S;=`)c<%lO$qm4RXdSVP|W!O`Or$qrs%gsv$qwx'^x!^$q!^!_(o!_;'S$q;'S;=`)c<%lO$qo4{!P`S^QVP|W!O`Or$qrs%gsv$qwx'^x}$q}!O4n!O!P4n!P!Q$q!Q![4n![!]4n!]!^$q!^!_(o!_!c$q!c!}4n!}#R$q#R#S4n#S#T$q#T#o4n#o$}$q$}%O4n%O%W$q%W%o4n%o%p$q%p&a4n&a&b$q&b1p4n1p4U4n4U4d4n4d4e$q4e$IS4n$IS$I`$q$I`$Ib4n$Ib$Je$q$Je$Jg4n$Jg$Kh$q$Kh%#t4n%#t&/x$q&/x&Et4n&Et&FV$q&FV;'S4n;'S;:j8O;:j;=`)c<%l?&r$q?&r?Ah4n?Ah?BY$q?BY?Mn4n?MnO$qo8RP;=`<%l4ni8]Y|W!O`Oq(oqr8{rs&osv(owx'}x!a(o!a!b!#U!b;'S(o;'S;=`)]<%lO(oi9S_|W!O`Or(ors&osv(owx'}x}(o}!O:R!O!f(o!f!g;e!g!}(o!}#ODh#O#W(o#W#XLp#X;'S(o;'S;=`)]<%lO(oi:YX|W!O`Or(ors&osv(owx'}x}(o}!O:u!O;'S(o;'S;=`)]<%lO(oi;OV!QP|W!O`Or(ors&osv(owx'}x;'S(o;'S;=`)]<%lO(oi;lX|W!O`Or(ors&osv(owx'}x!q(o!q!r<X!r;'S(o;'S;=`)]<%lO(oi<`X|W!O`Or(ors&osv(owx'}x!e(o!e!f<{!f;'S(o;'S;=`)]<%lO(oi=SX|W!O`Or(ors&osv(owx'}x!v(o!v!w=o!w;'S(o;'S;=`)]<%lO(oi=vX|W!O`Or(ors&osv(owx'}x!{(o!{!|>c!|;'S(o;'S;=`)]<%lO(oi>jX|W!O`Or(ors&osv(owx'}x!r(o!r!s?V!s;'S(o;'S;=`)]<%lO(oi?^X|W!O`Or(ors&osv(owx'}x!g(o!g!h?y!h;'S(o;'S;=`)]<%lO(oi@QY|W!O`Or?yrs@psv?yvwA[wxBdx!`?y!`!aCr!a;'S?y;'S;=`Db<%lO?ya@uV!O`Ov@pvxA[x!`@p!`!aAy!a;'S@p;'S;=`B^<%lO@pPA_TO!`A[!`!aAn!a;'SA[;'S;=`As<%lOA[PAsOiPPAvP;=`<%lA[aBQSiP!O`Ov&ox;'S&o;'S;=`'Q<%lO&oaBaP;=`<%l@pXBiX|WOrBdrsA[svBdvwA[w!`Bd!`!aCU!a;'SBd;'S;=`Cl<%lOBdXC]TiP|WOr'}sv'}w;'S'};'S;=`(c<%lO'}XCoP;=`<%lBdiC{ViP|W!O`Or(ors&osv(owx'}x;'S(o;'S;=`)]<%lO(oiDeP;=`<%l?yiDoZ|W!O`Or(ors&osv(owx'}x!e(o!e!fEb!f#V(o#V#WIr#W;'S(o;'S;=`)]<%lO(oiEiX|W!O`Or(ors&osv(owx'}x!f(o!f!gFU!g;'S(o;'S;=`)]<%lO(oiF]X|W!O`Or(ors&osv(owx'}x!c(o!c!dFx!d;'S(o;'S;=`)]<%lO(oiGPX|W!O`Or(ors&osv(owx'}x!v(o!v!wGl!w;'S(o;'S;=`)]<%lO(oiGsX|W!O`Or(ors&osv(owx'}x!c(o!c!dH`!d;'S(o;'S;=`)]<%lO(oiHgX|W!O`Or(ors&osv(owx'}x!}(o!}#OIS#O;'S(o;'S;=`)]<%lO(oiI]V|W!O`yPOr(ors&osv(owx'}x;'S(o;'S;=`)]<%lO(oiIyX|W!O`Or(ors&osv(owx'}x#W(o#W#XJf#X;'S(o;'S;=`)]<%lO(oiJmX|W!O`Or(ors&osv(owx'}x#T(o#T#UKY#U;'S(o;'S;=`)]<%lO(oiKaX|W!O`Or(ors&osv(owx'}x#h(o#h#iK|#i;'S(o;'S;=`)]<%lO(oiLTX|W!O`Or(ors&osv(owx'}x#T(o#T#UH`#U;'S(o;'S;=`)]<%lO(oiLwX|W!O`Or(ors&osv(owx'}x#c(o#c#dMd#d;'S(o;'S;=`)]<%lO(oiMkX|W!O`Or(ors&osv(owx'}x#V(o#V#WNW#W;'S(o;'S;=`)]<%lO(oiN_X|W!O`Or(ors&osv(owx'}x#h(o#h#iNz#i;'S(o;'S;=`)]<%lO(oi! RX|W!O`Or(ors&osv(owx'}x#m(o#m#n! n#n;'S(o;'S;=`)]<%lO(oi! uX|W!O`Or(ors&osv(owx'}x#d(o#d#e!!b#e;'S(o;'S;=`)]<%lO(oi!!iX|W!O`Or(ors&osv(owx'}x#X(o#X#Y?y#Y;'S(o;'S;=`)]<%lO(oi!#_V!SP|W!O`Or(ors&osv(owx'}x;'S(o;'S;=`)]<%lO(ok!$PXaQVP|W!O`Or$qrs%gsv$qwx'^x!^$q!^!_(o!_;'S$q;'S;=`)c<%lO$qo!$wX[UVP|W!O`Or$qrs%gsv$qwx'^x!^$q!^!_(o!_;'S$q;'S;=`)c<%lO$qk!%mZVP|W!O`Or$qrs%gsv$qwx'^x!^$q!^!_(o!_!`$q!`!a!&`!a;'S$q;'S;=`)c<%lO$qk!&kX!RQVP|W!O`Or$qrs%gsv$qwx'^x!^$q!^!_(o!_;'S$q;'S;=`)c<%lO$qk!'aZVP|W!O`Or$qrs%gsv$qwx'^x!^$q!^!_(o!_#P$q#P#Q!(S#Q;'S$q;'S;=`)c<%lO$qk!(]ZVP|W!O`Or$qrs%gsv$qwx'^x!^$q!^!_(o!_!`$q!`!a!)O!a;'S$q;'S;=`)c<%lO$qk!)ZXxQVP|W!O`Or$qrs%gsv$qwx'^x!^$q!^!_(o!_;'S$q;'S;=`)c<%lO$q",
-  tokenizers: [startTag, dist_commentContent, piContent, cdataContent, 0, 1, 2, 3, 4],
-  topRules: {"Document":[0,6]},
-  tokenPrec: 0
-});
-
-
-
-;// ./node_modules/@codemirror/lang-xml/dist/index.js
-
-
-
-
-
-function tagName(doc, tag) {
-    let name = tag && tag.getChild("TagName");
-    return name ? doc.sliceString(name.from, name.to) : "";
-}
-function elementName$1(doc, tree) {
-    let tag = tree && tree.firstChild;
-    return !tag || tag.name != "OpenTag" ? "" : tagName(doc, tag);
-}
-function attrName(doc, tag, pos) {
-    let attr = tag && tag.getChildren("Attribute").find(a => a.from <= pos && a.to >= pos);
-    let name = attr && attr.getChild("AttributeName");
-    return name ? doc.sliceString(name.from, name.to) : "";
-}
-function dist_findParentElement(tree) {
-    for (let cur = tree && tree.parent; cur; cur = cur.parent)
-        if (cur.name == "Element")
-            return cur;
-    return null;
-}
-function findLocation(state, pos) {
-    var _a;
-    let at = syntaxTree(state).resolveInner(pos, -1), inTag = null;
-    for (let cur = at; !inTag && cur.parent; cur = cur.parent)
-        if (cur.name == "OpenTag" || cur.name == "CloseTag" || cur.name == "SelfClosingTag" || cur.name == "MismatchedCloseTag")
-            inTag = cur;
-    if (inTag && (inTag.to > pos || inTag.lastChild.type.isError)) {
-        let elt = inTag.parent;
-        if (at.name == "TagName")
-            return inTag.name == "CloseTag" || inTag.name == "MismatchedCloseTag"
-                ? { type: "closeTag", from: at.from, context: elt }
-                : { type: "openTag", from: at.from, context: dist_findParentElement(elt) };
-        if (at.name == "AttributeName")
-            return { type: "attrName", from: at.from, context: inTag };
-        if (at.name == "AttributeValue")
-            return { type: "attrValue", from: at.from, context: inTag };
-        let before = at == inTag || at.name == "Attribute" ? at.childBefore(pos) : at;
-        if ((before === null || before === void 0 ? void 0 : before.name) == "StartTag")
-            return { type: "openTag", from: pos, context: dist_findParentElement(elt) };
-        if ((before === null || before === void 0 ? void 0 : before.name) == "StartCloseTag" && before.to <= pos)
-            return { type: "closeTag", from: pos, context: elt };
-        if ((before === null || before === void 0 ? void 0 : before.name) == "Is")
-            return { type: "attrValue", from: pos, context: inTag };
-        if (before)
-            return { type: "attrName", from: pos, context: inTag };
-        return null;
-    }
-    else if (at.name == "StartCloseTag") {
-        return { type: "closeTag", from: pos, context: at.parent };
-    }
-    while (at.parent && at.to == pos && !((_a = at.lastChild) === null || _a === void 0 ? void 0 : _a.type.isError))
-        at = at.parent;
-    if (at.name == "Element" || at.name == "Text" || at.name == "Document")
-        return { type: "tag", from: pos, context: at.name == "Element" ? at : dist_findParentElement(at) };
-    return null;
-}
-class lang_xml_dist_Element {
-    constructor(spec, attrs, attrValues) {
-        this.attrs = attrs;
-        this.attrValues = attrValues;
-        this.children = [];
-        this.name = spec.name;
-        this.completion = Object.assign(Object.assign({ type: "type" }, spec.completion || {}), { label: this.name });
-        this.openCompletion = Object.assign(Object.assign({}, this.completion), { label: "<" + this.name });
-        this.closeCompletion = Object.assign(Object.assign({}, this.completion), { label: "</" + this.name + ">", boost: 2 });
-        this.closeNameCompletion = Object.assign(Object.assign({}, this.completion), { label: this.name + ">" });
-        this.text = spec.textContent ? spec.textContent.map(s => ({ label: s, type: "text" })) : [];
-    }
-}
-const dist_Identifier = /^[:\-\.\w\u00b7-\uffff]*$/;
-function attrCompletion(spec) {
-    return Object.assign(Object.assign({ type: "property" }, spec.completion || {}), { label: spec.name });
-}
-function valueCompletion(spec) {
-    return typeof spec == "string" ? { label: `"${spec}"`, type: "constant" }
-        : /^"/.test(spec.label) ? spec
-            : Object.assign(Object.assign({}, spec), { label: `"${spec.label}"` });
-}
-/**
-Create a completion source for the given schema.
-*/
-function completeFromSchema(eltSpecs, attrSpecs) {
-    let allAttrs = [], globalAttrs = [];
-    let attrValues = Object.create(null);
-    for (let s of attrSpecs) {
-        let completion = attrCompletion(s);
-        allAttrs.push(completion);
-        if (s.global)
-            globalAttrs.push(completion);
-        if (s.values)
-            attrValues[s.name] = s.values.map(valueCompletion);
-    }
-    let allElements = [], topElements = [];
-    let byName = Object.create(null);
-    for (let s of eltSpecs) {
-        let attrs = globalAttrs, attrVals = attrValues;
-        if (s.attributes)
-            attrs = attrs.concat(s.attributes.map(s => {
-                if (typeof s == "string")
-                    return allAttrs.find(a => a.label == s) || { label: s, type: "property" };
-                if (s.values) {
-                    if (attrVals == attrValues)
-                        attrVals = Object.create(attrVals);
-                    attrVals[s.name] = s.values.map(valueCompletion);
-                }
-                return attrCompletion(s);
-            }));
-        let elt = new lang_xml_dist_Element(s, attrs, attrVals);
-        byName[elt.name] = elt;
-        allElements.push(elt);
-        if (s.top)
-            topElements.push(elt);
-    }
-    if (!topElements.length)
-        topElements = allElements;
-    for (let i = 0; i < allElements.length; i++) {
-        let s = eltSpecs[i], elt = allElements[i];
-        if (s.children) {
-            for (let ch of s.children)
-                if (byName[ch])
-                    elt.children.push(byName[ch]);
-        }
-        else {
-            elt.children = allElements;
-        }
-    }
-    return cx => {
-        var _a;
-        let { doc } = cx.state, loc = findLocation(cx.state, cx.pos);
-        if (!loc || (loc.type == "tag" && !cx.explicit))
-            return null;
-        let { type, from, context } = loc;
-        if (type == "openTag") {
-            let children = topElements;
-            let parentName = elementName$1(doc, context);
-            if (parentName) {
-                let parent = byName[parentName];
-                children = (parent === null || parent === void 0 ? void 0 : parent.children) || allElements;
-            }
-            return {
-                from,
-                options: children.map(ch => ch.completion),
-                validFor: dist_Identifier
-            };
-        }
-        else if (type == "closeTag") {
-            let parentName = elementName$1(doc, context);
-            return parentName ? {
-                from,
-                to: cx.pos + (doc.sliceString(cx.pos, cx.pos + 1) == ">" ? 1 : 0),
-                options: [((_a = byName[parentName]) === null || _a === void 0 ? void 0 : _a.closeNameCompletion) || { label: parentName + ">", type: "type" }],
-                validFor: dist_Identifier
-            } : null;
-        }
-        else if (type == "attrName") {
-            let parent = byName[tagName(doc, context)];
-            return {
-                from,
-                options: (parent === null || parent === void 0 ? void 0 : parent.attrs) || globalAttrs,
-                validFor: dist_Identifier
-            };
-        }
-        else if (type == "attrValue") {
-            let attr = attrName(doc, context, from);
-            if (!attr)
-                return null;
-            let parent = byName[tagName(doc, context)];
-            let values = ((parent === null || parent === void 0 ? void 0 : parent.attrValues) || attrValues)[attr];
-            if (!values || !values.length)
-                return null;
-            return {
-                from,
-                to: cx.pos + (doc.sliceString(cx.pos, cx.pos + 1) == '"' ? 1 : 0),
-                options: values,
-                validFor: /^"[^"]*"?$/
-            };
-        }
-        else if (type == "tag") {
-            let parentName = elementName$1(doc, context), parent = byName[parentName];
-            let closing = [], last = context && context.lastChild;
-            if (parentName && (!last || last.name != "CloseTag" || tagName(doc, last) != parentName))
-                closing.push(parent ? parent.closeCompletion : { label: "</" + parentName + ">", type: "type", boost: 2 });
-            let options = closing.concat(((parent === null || parent === void 0 ? void 0 : parent.children) || (context ? allElements : topElements)).map(e => e.openCompletion));
-            if (context && (parent === null || parent === void 0 ? void 0 : parent.text.length)) {
-                let openTag = context.firstChild;
-                if (openTag.to > cx.pos - 20 && !/\S/.test(cx.state.sliceDoc(openTag.to, cx.pos)))
-                    options = options.concat(parent.text);
-            }
-            return {
-                from,
-                options,
-                validFor: /^<\/?[:\-\.\w\u00b7-\uffff]*$/
-            };
-        }
-        else {
-            return null;
-        }
-    };
-}
-
-/**
-A language provider based on the [Lezer XML
-parser](https://github.com/lezer-parser/xml), extended with
-highlighting and indentation information.
-*/
-const xmlLanguage = /*@__PURE__*/LRLanguage.define({
-    name: "xml",
-    parser: /*@__PURE__*/xml_dist_parser.configure({
-        props: [
-            /*@__PURE__*/indentNodeProp.add({
-                Element(context) {
-                    let closed = /^\s*<\//.test(context.textAfter);
-                    return context.lineIndent(context.node.from) + (closed ? 0 : context.unit);
-                },
-                "OpenTag CloseTag SelfClosingTag"(context) {
-                    return context.column(context.node.from) + context.unit;
-                }
-            }),
-            /*@__PURE__*/foldNodeProp.add({
-                Element(subtree) {
-                    let first = subtree.firstChild, last = subtree.lastChild;
-                    if (!first || first.name != "OpenTag")
-                        return null;
-                    return { from: first.to, to: last.name == "CloseTag" ? last.from : subtree.to };
-                }
-            }),
-            /*@__PURE__*/bracketMatchingHandle.add({
-                "OpenTag CloseTag": node => node.getChild("TagName")
-            })
-        ]
-    }),
-    languageData: {
-        commentTokens: { block: { open: "<!--", close: "-->" } },
-        indentOnInput: /^\s*<\/$/
-    }
-});
-/**
-XML language support. Includes schema-based autocompletion when
-configured.
-*/
-function xml(conf = {}) {
-    let support = [xmlLanguage.data.of({
-            autocomplete: completeFromSchema(conf.elements || [], conf.attributes || [])
-        })];
-    if (conf.autoCloseTags !== false)
-        support.push(lang_xml_dist_autoCloseTags);
-    return new LanguageSupport(xmlLanguage, support);
-}
-function lang_xml_dist_elementName(doc, tree, max = doc.length) {
-    if (!tree)
-        return "";
-    let tag = tree.firstChild;
-    let name = tag && tag.getChild("TagName");
-    return name ? doc.sliceString(name.from, Math.min(name.to, max)) : "";
-}
-/**
-Extension that will automatically insert close tags when a `>` or
-`/` is typed.
-*/
-const lang_xml_dist_autoCloseTags = /*@__PURE__*/EditorView.inputHandler.of((view, from, to, text, insertTransaction) => {
-    if (view.composing || view.state.readOnly || from != to || (text != ">" && text != "/") ||
-        !xmlLanguage.isActiveAt(view.state, from, -1))
-        return false;
-    let base = insertTransaction(), { state } = base;
-    let closeTags = state.changeByRange(range => {
-        var _a, _b, _c;
-        let { head } = range;
-        let didType = state.doc.sliceString(head - 1, head) == text;
-        let after = syntaxTree(state).resolveInner(head, -1), name;
-        if (didType && text == ">" && after.name == "EndTag") {
-            let tag = after.parent;
-            if (((_b = (_a = tag.parent) === null || _a === void 0 ? void 0 : _a.lastChild) === null || _b === void 0 ? void 0 : _b.name) != "CloseTag" &&
-                (name = lang_xml_dist_elementName(state.doc, tag.parent, head))) {
-                let to = head + (state.doc.sliceString(head, head + 1) === ">" ? 1 : 0);
-                let insert = `</${name}>`;
-                return { range, changes: { from: head, to, insert } };
-            }
-        }
-        else if (didType && text == "/" && after.name == "StartCloseTag") {
-            let base = after.parent;
-            if (after.from == head - 2 && ((_c = base.lastChild) === null || _c === void 0 ? void 0 : _c.name) != "CloseTag" &&
-                (name = lang_xml_dist_elementName(state.doc, base, head))) {
-                let to = head + (state.doc.sliceString(head, head + 1) === ">" ? 1 : 0);
-                let insert = `${name}>`;
-                return {
-                    range: EditorSelection.cursor(head + insert.length, -1),
-                    changes: { from: head, to, insert }
-                };
-            }
-        }
-        return { range };
-    });
-    if (closeTags.changes.empty)
-        return false;
-    view.dispatch([
-        base,
-        state.update(closeTags, {
-            userEvent: "input.complete",
-            scrollIntoView: true
-        })
-    ]);
-    return true;
-});
-
-
-
 ;// ./node_modules/@babel/runtime/helpers/esm/extends.js
 function _extends() {
   return _extends = Object.assign ? Object.assign.bind() : function (n) {
@@ -41928,9 +41559,6 @@ var vscodeDark = vscodeDarkInit();
 
 // Language Support
 
-
-
-
 // Theme
 
 const basicSetup = [
@@ -42020,9 +41648,6 @@ class EditorManager {
             extensions: [
                 basicSetup,
                 html({ autoCloseTags: true, matchClosingTags: true }),
-                css(),
-                javascript(),
-                xml(),
                 vscodeDark,
                 updateListener
             ]
@@ -42034,6 +41659,12 @@ class EditorManager {
     }
     getCode() {
         return this.editorView ? this.editorView.state.doc.toString() : "";
+    }
+    cancelPendingUpdate() {
+        if (this._debounceTimeout) {
+            clearTimeout(this._debounceTimeout);
+            this._debounceTimeout = null;
+        }
     }
     setCode(code) {
         if (this.editorView) {
@@ -42076,10 +41707,7 @@ class EditorManager {
     }
     destroy() {
         this._disposed = true;
-        if (this._debounceTimeout) {
-            clearTimeout(this._debounceTimeout);
-            this._debounceTimeout = null;
-        }
+        this.cancelPendingUpdate();
         if (this.editorView) {
             this.editorView.destroy();
             this.editorView = null;
@@ -42135,67 +41763,102 @@ class EditorManager {
 }
 
 ;// ./src/ts/modules/PreviewDocument.ts
-const DOCTYPE_RE = /^\s*<!doctype\s+html\s*>/i;
-const HEAD_OPEN_RE = /<head(\s[^>]*)?>/i;
-const HTML_OPEN_RE = /<html(\s[^>]*)?>/i;
-const BASE_TAG_RE = /<base\s/i;
+
+const INERT_OR_RAW_ELEMENTS = new Set([
+    "template", "svg", "math", "script", "style", "textarea", "title",
+    "xmp", "iframe", "noembed", "noframes", "noscript", "plaintext"
+]);
 function escapeAttribute(value) {
-    return value
-        .replace(/&/g, "&amp;")
-        .replace(/"/g, "&quot;")
-        .replace(/</g, "&lt;");
-}
-function injectIntoHead(doc, headContent) {
-    const headMatch = HEAD_OPEN_RE.exec(doc);
-    if (headMatch && headMatch.index !== undefined) {
-        const insertAt = headMatch.index + headMatch[0].length;
-        return doc.slice(0, insertAt) + "\n" + headContent + doc.slice(insertAt);
-    }
-    const htmlMatch = HTML_OPEN_RE.exec(doc);
-    if (htmlMatch && htmlMatch.index !== undefined) {
-        const insertAt = htmlMatch.index + htmlMatch[0].length;
-        return (doc.slice(0, insertAt) +
-            `\n<head>\n${headContent}\n</head>` +
-            doc.slice(insertAt));
-    }
-    return `<head>\n${headContent}\n</head>\n` + doc;
+    return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 }
 function buildPreviewDocument(userCode, options = {}) {
     const code = typeof userCode === "string" ? userCode : "";
-    const trimmed = code.trim();
+    const tree = htmlLanguage.parser.parse(code);
+    let headEnd = null;
+    let htmlEnd = null;
+    let doctypeEnd = null;
+    let baseTag = null;
+    tree.iterate({
+        enter(node) {
+            if (node.name === "DoctypeDecl")
+                doctypeEnd ?? (doctypeEnd = node.to);
+            if (node.name !== "Element")
+                return;
+            const openTag = node.node.getChild("OpenTag") || node.node.getChild("SelfClosingTag");
+            const nameNode = openTag?.getChild("TagName");
+            if (!openTag || !nameNode)
+                return;
+            const name = code.slice(nameNode.from, nameNode.to).toLowerCase();
+            if (INERT_OR_RAW_ELEMENTS.has(name))
+                return false;
+            const parent = node.node.parent;
+            const parentTag = parent?.getChild("OpenTag")?.getChild("TagName");
+            const parentName = parentTag ? code.slice(parentTag.from, parentTag.to).toLowerCase() : "";
+            if (name === "html" && parent?.name === "Document")
+                htmlEnd ?? (htmlEnd = openTag.to);
+            if (name === "head" && (parent?.name === "Document" || parentName === "html"))
+                headEnd ?? (headEnd = openTag.to);
+            if (name === "base" && !baseTag) {
+                const hasHref = openTag.getChildren("Attribute").some(attribute => {
+                    const attributeName = attribute.getChild("AttributeName");
+                    return attributeName && code.slice(attributeName.from, attributeName.to).toLowerCase() === "href";
+                });
+                if (hasHref)
+                    baseTag = { from: openTag.from, to: openTag.to };
+            }
+        }
+    });
+    const edits = [];
     const parts = [];
-    if (options.baseUrl && !BASE_TAG_RE.test(code)) {
-        parts.push(`<base href="${escapeAttribute(options.baseUrl)}">`);
+    if (options.baseUrl) {
+        let baseUrl = document.baseURI;
+        try {
+            baseUrl = new URL(options.baseUrl, document.baseURI).href;
+        }
+        catch {
+            baseUrl = document.baseURI;
+        }
+        if (baseTag) {
+            const { from, to } = baseTag;
+            const template = document.createElement("template");
+            template.innerHTML = code.slice(from, to);
+            const base = template.content.querySelector("base");
+            if (base) {
+                try {
+                    base.setAttribute("href", new URL(base.getAttribute("href") || "", baseUrl).href);
+                }
+                catch {
+                    base.setAttribute("href", baseUrl);
+                }
+                edits.push({ from, to, content: base.outerHTML });
+            }
+        }
+        else {
+            parts.push(`<base href="${escapeAttribute(baseUrl)}">`);
+        }
     }
-    if (options.instrumentScript) {
+    if (options.instrumentScript)
         parts.push(options.instrumentScript);
-    }
     const headContent = parts.join("\n");
-    const isFullDocument = DOCTYPE_RE.test(trimmed) || HTML_OPEN_RE.test(trimmed);
-    if (!isFullDocument) {
-        return [
-            "<!DOCTYPE html>",
-            "<html>",
-            "<head>",
-            '<meta charset="utf-8">',
-            headContent,
-            "</head>",
-            "<body>",
-            code,
-            "</body>",
-            "</html>",
-        ].join("\n");
+    const isDocument = doctypeEnd !== null || htmlEnd !== null || headEnd !== null;
+    if (isDocument && headContent) {
+        const insertAt = headEnd ?? htmlEnd ?? doctypeEnd ?? 0;
+        const content = headEnd !== null ? `\n${headContent}\n` : `\n<head>\n${headContent}\n</head>\n`;
+        edits.push({ from: insertAt, to: insertAt, content });
     }
-    if (!headContent) {
-        return code;
-    }
-    return injectIntoHead(code, headContent);
+    let result = code;
+    edits.sort((left, right) => right.from - left.from || right.to - left.to);
+    for (const edit of edits)
+        result = result.slice(0, edit.from) + edit.content + result.slice(edit.to);
+    if (isDocument)
+        return result;
+    return `<!DOCTYPE html>\n<html>\n<head>\n<meta charset="utf-8">\n${headContent}\n</head>\n<body>\n${result}\n</body>\n</html>`;
 }
 
 ;// ./src/ts/modules/PreviewManager.ts
 
 const SANDBOX_FLAGS = "allow-scripts allow-forms allow-modals allow-popups";
-const NEW_TAB_URL_TTL_MS = 30000;
+const NEW_TAB_POLL_INTERVAL_MS = 1000;
 function buildNewTabWrapper(userDocUrl) {
     return `<!DOCTYPE html>
 <html>
@@ -42247,7 +41910,7 @@ class PreviewManager {
             baseUrl: this.resolveAssetBase(),
             instrumentScript: this.options.getConsoleScript()
         });
-        const blob = new Blob([fullCode], { type: "text/html" });
+        const blob = new Blob([fullCode], { type: "text/html;charset=utf-8" });
         this._currentPreviewUrl = URL.createObjectURL(blob);
         this.previewFrame.src = this._currentPreviewUrl;
     }
@@ -42260,12 +41923,12 @@ class PreviewManager {
         const userDoc = buildPreviewDocument(userCode, {
             baseUrl: this.resolveAssetBase()
         });
-        const userBlob = new Blob([userDoc], { type: "text/html" });
+        const userBlob = new Blob([userDoc], { type: "text/html;charset=utf-8" });
         const userUrl = URL.createObjectURL(userBlob);
         // The new tab only ever shows a trusted wrapper; the user's code runs
         // inside a sandboxed iframe without allow-same-origin, so it cannot
         // reach the wrapper document or the embedding application's origin.
-        const wrapperBlob = new Blob([buildNewTabWrapper(userUrl)], { type: "text/html" });
+        const wrapperBlob = new Blob([buildNewTabWrapper(userUrl)], { type: "text/html;charset=utf-8" });
         const wrapperUrl = URL.createObjectURL(wrapperBlob);
         const newTab = window.open(wrapperUrl, "_blank");
         if (newTab) {
@@ -42274,10 +41937,13 @@ class PreviewManager {
                 newTab.opener = null;
             }
             catch (e) { /* cross-origin: already isolated */ }
-            setTimeout(() => {
+            const cleanupInterval = window.setInterval(() => {
+                if (!newTab.closed)
+                    return;
+                window.clearInterval(cleanupInterval);
                 URL.revokeObjectURL(wrapperUrl);
                 URL.revokeObjectURL(userUrl);
-            }, NEW_TAB_URL_TTL_MS);
+            }, NEW_TAB_POLL_INTERVAL_MS);
         }
         else {
             URL.revokeObjectURL(wrapperUrl);
@@ -42447,6 +42113,8 @@ class ConsoleBridge {
         if (typeof msg.type !== "string")
             return;
         if (msg.type === "iframe-ready") {
+            if (!this._acquireRateSlot())
+                return;
             this.logSpecialMessage("Console connected.", "swo-console-connected");
             return;
         }
@@ -42456,6 +42124,8 @@ class ConsoleBridge {
         if (typeof method !== "string" || !ALLOWED_METHODS.has(method))
             return;
         if (method === "clear") {
+            if (!this._acquireRateSlot())
+                return;
             this.clear(false); // false = cleared by iframe
             this.logSpecialMessage("Console cleared by iframe.", "swo-console-cleared");
             return;
@@ -42464,9 +42134,10 @@ class ConsoleBridge {
         if (msg.args !== undefined && msg.args !== null) {
             if (!Array.isArray(msg.args))
                 return;
-            if (msg.args.some((arg) => typeof arg !== "string"))
+            const boundedArgs = msg.args.slice(0, MAX_ARGS);
+            if (boundedArgs.some((arg) => typeof arg !== "string"))
                 return;
-            args = msg.args.slice(0, MAX_ARGS).map((arg) => arg.length > MAX_ARG_LENGTH ? arg.slice(0, MAX_ARG_LENGTH) + "\u2026[truncated]" : arg);
+            args = boundedArgs.map((arg) => arg.length > MAX_ARG_LENGTH ? arg.slice(0, MAX_ARG_LENGTH) + "\u2026[truncated]" : arg);
         }
         if (!this._acquireRateSlot())
             return;
@@ -42548,15 +42219,15 @@ class ConsoleBridge {
         const output = this.consoleOutput;
         output.appendChild(messageLine);
         // Bound the number of retained rows (F13): drop the oldest lines.
-        while (output.childElementCount > MAX_ROWS) {
-            const oldest = output.firstElementChild;
-            if (!oldest)
-                break;
-            output.removeChild(oldest);
-        }
+        this._trimRows();
         output.scrollTop = output.scrollHeight;
     }
     clear(byEditor) {
+        if (this._dropNoticeTimer) {
+            clearTimeout(this._dropNoticeTimer);
+            this._dropNoticeTimer = null;
+        }
+        this._droppedCount = 0;
         if (!this.consoleOutput)
             return;
         this.consoleOutput.innerHTML = "";
@@ -42571,7 +42242,15 @@ class ConsoleBridge {
         msgDiv.className = `swo-console-special-message ${className}`;
         msgDiv.textContent = text;
         this.consoleOutput.appendChild(msgDiv);
+        this._trimRows();
         this.consoleOutput.scrollTop = this.consoleOutput.scrollHeight;
+    }
+    _trimRows() {
+        if (!this.consoleOutput)
+            return;
+        while (this.consoleOutput.childElementCount > MAX_ROWS) {
+            this.consoleOutput.firstElementChild?.remove();
+        }
     }
     destroy() {
         if (this._dropNoticeTimer) {
@@ -42636,9 +42315,13 @@ class SWO {
             resetOnLoad: mergedOptions.resetOnLoad === true,
             preserveConsole: mergedOptions.preserveConsole === true,
             assetBaseURL: mergedOptions.assetBaseURL,
+            layout: (mergedOptions.layout ?? this.targetElement.dataset.swoLayout) === "vertical" ? "vertical" : "horizontal",
+            layoutDirection: (mergedOptions.layoutDirection ?? this.targetElement.dataset.swoLayoutDirection) === "reverse" ? "reverse" : "normal",
+            headless: mergedOptions.headless ?? (this.targetElement.dataset.swoHeadless === "true" || this.targetElement.dataset.swoHeadless === ""),
+            primaryColor: mergedOptions.primaryColor ?? this.targetElement.dataset.swoPrimaryColor,
         };
         // Initialize Modules
-        this.ui = new UIManager(this.targetElement);
+        this.ui = new UIManager(this.targetElement, this.options);
         this.consoleBridge = new ConsoleBridge();
         // Create UI first to generate elements
         this.ui.createUI();
@@ -42665,7 +42348,13 @@ class SWO {
         // Register this instance before running initialization steps so re-entrant
         // construction and auto-initialization observe consistent ownership.
         this.targetElement.swoInstance = this;
-        this._initSteps();
+        try {
+            this._initSteps();
+        }
+        catch (error) {
+            this.destroy();
+            throw error;
+        }
     }
     isDestroyed() {
         return this._destroyed;
@@ -42678,12 +42367,14 @@ class SWO {
         this._initEventListeners();
         // Initial Layout
         this.ui.initialLayout();
+        this.resizePreviewDevice("100%", "100%");
         // Single initial preview update
         this.updatePreview(this.editor.getCode());
     }
     updatePreview(code) {
         if (this._destroyed)
             return;
+        this.editor.cancelPendingUpdate();
         const codeToUse = code !== undefined && code !== null ? code : this.editor.getCode();
         if (!this.options.preserveConsole) {
             this.consoleBridge.clear(false);
@@ -42702,11 +42393,11 @@ class SWO {
         }
         // Control Panel Buttons
         if (el.resizeDesktopBtn)
-            el.resizeDesktopBtn.addEventListener("click", () => this.preview.resizeDevice("100%", "100%"));
+            el.resizeDesktopBtn.addEventListener("click", () => this.resizePreviewDevice("100%", "100%"));
         if (el.resizeTabletBtn)
-            el.resizeTabletBtn.addEventListener("click", () => this.preview.resizeDevice("1070px", "100%"));
+            el.resizeTabletBtn.addEventListener("click", () => this.resizePreviewDevice("1070px", "100%"));
         if (el.resizeMobileBtn)
-            el.resizeMobileBtn.addEventListener("click", () => this.preview.resizeDevice("390px", "844px"));
+            el.resizeMobileBtn.addEventListener("click", () => this.resizePreviewDevice("390px", "844px"));
         if (el.refreshPreviewBtn)
             el.refreshPreviewBtn.addEventListener("click", () => this.updatePreview());
         if (el.openNewTabBtn)
@@ -42732,7 +42423,13 @@ class SWO {
     toggleCodeEditor() { this.ui.toggleCodeEditor(); }
     toggleConsole() { this.ui.toggleConsole(); }
     resizePreviewDevice(width, height) {
+        if (this._destroyed)
+            return;
         this.preview.resizeDevice(width, height);
+        const el = this.ui.elements;
+        this.ui.updateButtonActiveState(el.resizeDesktopBtn, width === "100%" && height === "100%");
+        this.ui.updateButtonActiveState(el.resizeTabletBtn, width === "1070px" && height === "100%");
+        this.ui.updateButtonActiveState(el.resizeMobileBtn, width === "390px" && height === "844px");
     }
     getCode() { return this.editor.getCode(); }
     setCode(code) { this.editor.setCode(code); this.updatePreview(); }
@@ -42766,8 +42463,15 @@ class SWO {
 function initializeSWO() {
     document.querySelectorAll("[data-swo]").forEach((el) => {
         const htmlEl = el;
+        if (!htmlEl.isConnected)
+            return;
         if (!htmlEl.swoInstance) {
-            htmlEl.swoInstance = new swo(htmlEl, {});
+            try {
+                htmlEl.swoInstance = new swo(htmlEl, {});
+            }
+            catch (error) {
+                console.error("SWO: Unable to initialize target:", htmlEl, error);
+            }
         }
     });
 }
@@ -42777,7 +42481,7 @@ if (typeof window !== "undefined") {
         initializeSWO();
     }
     else {
-        document.addEventListener("DOMContentLoaded", initializeSWO);
+        document.addEventListener("DOMContentLoaded", initializeSWO, { once: true });
     }
 }
 /* harmony default export */ const main = (swo);

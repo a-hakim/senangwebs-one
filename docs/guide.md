@@ -28,7 +28,7 @@ Include the built CSS and JavaScript files from the `dist` folder:
 ```
 
 Pin an exact version when loading from a CDN (for example
-`https://unpkg.com/senangwebs-one@2.0.5/dist/swo.min.js`) instead of `@latest`.
+`https://unpkg.com/senangwebs-one@2.1.0/dist/swo.min.js`) instead of `@latest`.
 
 ## Initialization
 
@@ -62,6 +62,10 @@ Add the `data-swo` attribute to your HTML element. The library automatically fin
 You can pass options via data attributes:
 - `data-swo-code`: Initial code content.
 - `data-swo-storage-key`: Stable `localStorage` key for draft persistence. Without it, persistence is disabled.
+- `data-swo-layout`: `horizontal` (default) or `vertical` (editor above preview).
+- `data-swo-layout-direction`: `normal` (default) or `reverse` (editor after preview).
+- `data-swo-headless`: `true` or an empty attribute omits built-in controls; `false` keeps them.
+- `data-swo-primary-color`: Custom brand accent, for example `#6366f1`.
 
 ## Configuration Options
 
@@ -72,6 +76,45 @@ You can pass options via data attributes:
 | `resetOnLoad` | `boolean` | `false` | Ignore any saved draft and start from `code` (or the template). |
 | `preserveConsole` | `boolean` | `false` | Keep console output across preview refreshes. |
 | `assetBaseURL` | `string` | Host page base URI | Base URL used to resolve relative assets in previews. |
+| `layout` | `"horizontal" \| "vertical"` | `"horizontal"` | Side-by-side panes or editor stacked above preview, with an orientation-aware resize divider. |
+| `layoutDirection` | `"normal" \| "reverse"` | `"normal"` | Reverse the pane order: editor on the right horizontally or below preview/console vertically. Preview/console order stays unchanged. |
+| `headless` | `boolean` | `false` | Omit the toolbar, Format button, and console header/clear button while keeping editor, preview, dividers, and public API. |
+| `primaryColor` | `string` | Existing CSS value (`#00ff99` by default) | Set `--swo-primary-color` on the generated UI wrapper. Invalid values are ignored. |
+
+### Custom Brand Accent
+
+```javascript
+new SWO('#my-editor', { primaryColor: '#6366f1' });
+```
+
+```html
+<div data-swo data-swo-primary-color="#6366f1" style="height: 600px;"></div>
+```
+
+Use a browser-supported CSS color, including hex, RGB, HSL, or `var(--brand-accent)`.
+JavaScript options override data attributes. Omitting the option preserves existing CSS theming.
+The override is scoped to the generated UI, leaves host inline styles untouched, and is removed
+on destruction/reinitialization. It accents existing controls and focus indicators, not preview content
+or CodeMirror syntax colors. Choose sufficient contrast against the dark UI.
+
+### Vertical, Chrome-Free Embedding
+
+```javascript
+const editor = new SWO('#my-editor', { layout: 'vertical', layoutDirection: 'reverse', headless: true });
+// Use your own controls with the existing API.
+editor.toggleConsole();
+```
+
+```html
+<div data-swo data-swo-layout="vertical" data-swo-layout-direction="reverse" data-swo-headless style="height: 600px;"></div>
+```
+
+JavaScript options take precedence over data attributes, including `headless: false`.
+Headless means chrome-free, not DOM-free or server-side: the editor and preview remain visible,
+and the console starts hidden as usual. Keep a definite height on the container.
+In vertical layout, use Up/Down on the focused divider to resize; Shift increases the step.
+Double-click the divider to restore an even split.
+With `layoutDirection: 'reverse'`, dragging and arrow keys still move the divider in the indicated visual direction.
 
 ## Key Bindings
 
@@ -87,3 +130,9 @@ Preview code runs in a sandboxed iframe without `allow-same-origin`, so it
 executes with an opaque origin and cannot access the host page's DOM, cookies,
 or `localStorage`. See the README's *Preview Isolation* section for the threat
 model and the consequences for relative assets and storage.
+
+Sandboxing does not impose CPU or network quotas; an infinite loop can still freeze the browser.
+Strict CSP deployments must allow `blob:` preview frames and the preview's scripts/styles.
+Preview generation uses syntax-aware insertion, preserving source and doctypes while ignoring
+head/base lookalikes in comments, scripts, and templates. Relative `<base href>` values resolve
+against `assetBaseURL` (or the host page base URI).

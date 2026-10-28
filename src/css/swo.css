@@ -27,6 +27,12 @@
   box-sizing: border-box; /* Apply box-sizing to all elements within */
 }
 
+.swo-container *,
+.swo-container *::before,
+.swo-container *::after {
+  box-sizing: border-box;
+}
+
 .swo-container ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -53,6 +59,7 @@
 }
 
 .swo-panel-editor-preview {
+  min-height: 0;
   display: flex;
   flex-grow: 1;
   height: calc(100% - 3rem); /* Space for control panel */
@@ -60,6 +67,26 @@
 }
 
 /* Editor Pane */
+.swo-layout-vertical .swo-panel-editor-preview {
+  flex-direction: column;
+}
+.swo-layout-vertical .swo-editor-pane {
+  width: 100%;
+  min-height: 0;
+}
+.swo-layout-vertical .swo-resize-handle {
+  width: 100%;
+  height: 0.5rem;
+  cursor: row-resize;
+}
+.swo-layout-vertical .swo-right-pane {
+  height: 0;
+  min-height: 0;
+}
+.swo-headless .swo-panel-editor-preview {
+  height: 100%;
+}
+
 .swo-editor-pane {
   height: 100%;
   display: flex;
@@ -71,6 +98,7 @@
   /* width will be set by JS */
 }
 .swo-editor-wrapper {
+  min-height: 0;
   flex-grow: 1;
   height: calc(100% - 0rem); /* Adjust if other elements are in editor-pane */
   overflow: hidden; /* Ensure editor fits */
@@ -159,6 +187,17 @@
   flex-shrink: 0;
   /* border-top: 1px solid var(--swo-dark-color);
     border-bottom: 1px solid var(--swo-dark-color); */
+}
+
+.swo-resize-handle,
+.swo-resize-handle-console {
+  touch-action: none;
+}
+
+.swo-container button:focus-visible,
+.swo-container [role="separator"]:focus-visible {
+  outline: 2px solid var(--swo-primary-color);
+  outline-offset: -2px;
 }
 
 /* Console Pane */
@@ -264,6 +303,7 @@
 
 /* Control Panel */
 .swo-panel-control {
+  overflow-x: auto;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -275,6 +315,7 @@
 }
 .swo-panel-control > div {
   display: flex;
+  flex-shrink: 0;
 }
 .swo-panel-control-group-center {
   flex-grow: 1;
@@ -329,4 +370,11 @@
 
 .swo-container .cm-scroller {
   overflow: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .swo-preview-devices-container,
+  .swo-control-button {
+    transition: none;
+  }
 }

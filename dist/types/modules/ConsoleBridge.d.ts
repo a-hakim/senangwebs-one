@@ -19,5 +19,6 @@ export declare class ConsoleBridge {
     private _appendMessageRow;
     clear(byEditor: boolean): void;
     logSpecialMessage(text: string, className: string): void;
+    private _trimRows;
     destroy(): void;
 }

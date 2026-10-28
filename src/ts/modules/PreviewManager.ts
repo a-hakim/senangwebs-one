@@ -1,5 +1,4 @@
 
-import { ConsoleBridge } from "./ConsoleBridge";
 import { buildPreviewDocument } from "./PreviewDocument";
 
 export interface PreviewManagerOptions {
@@ -8,7 +7,7 @@ export interface PreviewManagerOptions {
 }
 
 const SANDBOX_FLAGS = "allow-scripts allow-forms allow-modals allow-popups";
-const NEW_TAB_URL_TTL_MS = 30000;
+const NEW_TAB_POLL_INTERVAL_MS = 1000;
 
 function buildNewTabWrapper(userDocUrl: string): string {
     return `<!DOCTYPE html>
@@ -69,7 +68,7 @@ export class PreviewManager {
             instrumentScript: this.options.getConsoleScript()
         });
 
-        const blob = new Blob([fullCode], { type: "text/html" });
+        const blob = new Blob([fullCode], { type: "text/html;charset=utf-8" });
         this._currentPreviewUrl = URL.createObjectURL(blob);
         this.previewFrame.src = this._currentPreviewUrl;
     }
@@ -83,23 +82,25 @@ export class PreviewManager {
         const userDoc = buildPreviewDocument(userCode, {
             baseUrl: this.resolveAssetBase()
         });
-        const userBlob = new Blob([userDoc], { type: "text/html" });
+        const userBlob = new Blob([userDoc], { type: "text/html;charset=utf-8" });
         const userUrl = URL.createObjectURL(userBlob);
 
         // The new tab only ever shows a trusted wrapper; the user's code runs
         // inside a sandboxed iframe without allow-same-origin, so it cannot
         // reach the wrapper document or the embedding application's origin.
-        const wrapperBlob = new Blob([buildNewTabWrapper(userUrl)], { type: "text/html" });
+        const wrapperBlob = new Blob([buildNewTabWrapper(userUrl)], { type: "text/html;charset=utf-8" });
         const wrapperUrl = URL.createObjectURL(wrapperBlob);
 
         const newTab = window.open(wrapperUrl, "_blank");
         if (newTab) {
             // Defense in depth: sever the opener relationship explicitly.
             try { newTab.opener = null; } catch (e) { /* cross-origin: already isolated */ }
-            setTimeout(() => {
+            const cleanupInterval = window.setInterval(() => {
+                if (!newTab.closed) return;
+                window.clearInterval(cleanupInterval);
                 URL.revokeObjectURL(wrapperUrl);
                 URL.revokeObjectURL(userUrl);
-            }, NEW_TAB_URL_TTL_MS);
+            }, NEW_TAB_POLL_INTERVAL_MS);
         } else {
             URL.revokeObjectURL(wrapperUrl);
             URL.revokeObjectURL(userUrl);

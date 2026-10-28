@@ -21,7 +21,7 @@ module.exports = (env, argv) => {
       },
       globalObject: 'this', 
       publicPath: 'auto', 
-      clean: true, // Clean the output directory before emit
+      clean: { keep: /^types[\\/]/ },
     },
     resolve: {
       extensions: ['.ts', '.js'],
